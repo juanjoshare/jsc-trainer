@@ -1,0 +1,26 @@
+{
+  "language": "en",
+  "intervalTypes": [
+    {
+      "value": "work",
+      "label": "Work",
+      "color": "#6c63ff"
+    },
+    {
+      "value": "rest",
+      "label": "Rest",
+      "color": "#43e97b"
+    },
+    {
+      "value": "warmup",
+      "label": "Warmup",
+      "color": "#f7971e"
+    },
+    {
+      "value": "cooldown",
+      "label": "Cooldown",
+      "color": "#00c6fb"
+    }
+  ],
+  "activities": []
+}

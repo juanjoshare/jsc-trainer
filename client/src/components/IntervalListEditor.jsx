@@ -1,0 +1,217 @@
+import React, { useState } from 'react';
+import {
+  DndContext,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core';
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { useConfig } from '../contexts/ConfigContext';
+import SectionItemEditor from './SectionItemEditor';
+
+function SortableStandaloneInterval({
+  iv,
+  index,
+  onEdit,
+  onDelete,
+  onDuplicate,
+  isSelected,
+  onToggleSelect
+}) {
+  const { config } = useConfig();
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: iv.id
+  });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+  };
+
+  const durLabel = iv.unit === 'minutes' ? `${iv.duration}m` : `${iv.duration}s`;
+  const typeDef = config.intervalTypes.find((t) => t.value === iv.type) || {
+    label: iv.type,
+    color: 'var(--text-3)'
+  };
+
+  const imagesCount = Array.isArray(iv.images) ? iv.images.length : 0;
+
+  return (
+    <div ref={setNodeRef} style={style} className="interval-item standalone-interval">
+      <input
+        type="checkbox"
+        checked={isSelected}
+        onChange={() => onToggleSelect(index)}
+        style={{ accentColor: 'var(--primary)', cursor: 'pointer', flexShrink: 0 }}
+      />
+      <span className="interval-drag" {...attributes} {...listeners} title="Reorder">⠿</span>
+      <div className="interval-info">
+        <div className="interval-info-top">
+          <span
+            className="type-badge dynamic"
+            style={{
+              '--interval-color': typeDef.color,
+              '--interval-color-alpha': `${typeDef.color}26`
+            }}
+          >
+            {typeDef.label}
+          </span>
+          <span className="interval-name">{durLabel}</span>
+          {imagesCount > 0 && (
+            <span className="interval-image-badge" title={`${imagesCount} attached image(s)`}>
+              🖼 {imagesCount}
+            </span>
+          )}
+        </div>
+        {iv.description && <div className="interval-desc">{iv.description}</div>}
+      </div>
+      <div className="interval-actions">
+        <button
+          type="button"
+          className="icon-btn"
+          title="Edit"
+          onClick={() => onEdit(iv, index, null)}
+        >
+          ✏️
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          title="Duplicate"
+          onClick={() => onDuplicate(index, null)}
+        >
+          📋
+        </button>
+        <button
+          type="button"
+          className="icon-btn danger"
+          title="Delete"
+          onClick={() => onDelete([index], null)}
+        >
+          🗑
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export default function IntervalListEditor({
+  items = [],
+  onReorder,
+  onEditInterval,
+  onDeleteInterval,
+  onDuplicateInterval,
+  onUpdateSectionName,
+  onDuplicateSection,
+  onDeleteSection,
+  onSaveSectionAsTemplate,
+  onAddIntervalToSection,
+  onAddSubsection,
+  onOpenTemplatePicker
+}) {
+  const { t } = useConfig();
+  const [selectedStandalone, setSelectedStandalone] = useState(new Set());
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
+
+  const handleDragEnd = (event) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const oldIndex = items.findIndex((it) => it.id === active.id);
+    const newIndex = items.findIndex((it) => it.id === over.id);
+    if (oldIndex >= 0 && newIndex >= 0) {
+      onReorder(arrayMove(items, oldIndex, newIndex));
+    }
+  };
+
+  const toggleSelectStandalone = (index) => {
+    setSelectedStandalone((prev) => {
+      const next = new Set(prev);
+      next.has(index) ? next.delete(index) : next.add(index);
+      return next;
+    });
+  };
+
+  const handleBulkDeleteStandalone = () => {
+    onDeleteInterval([...selectedStandalone].sort((a, b) => b - a), null);
+    setSelectedStandalone(new Set());
+  };
+
+  if (!items || items.length === 0) {
+    return <div className="interval-empty">{t('IntervalEditor.NoIntervals')}</div>;
+  }
+
+  return (
+    <div className="interval-list-container">
+      {selectedStandalone.size > 0 && (
+        <div style={{ display: 'flex', gap: 8, marginBottom: 10, alignItems: 'center' }}>
+          <span style={{ fontSize: '.85rem', color: 'var(--text-2)' }}>
+            {selectedStandalone.size} {t('IntervalEditor.Selected')}
+          </span>
+          <button type="button" className="btn btn-danger btn-sm" onClick={handleBulkDeleteStandalone}>
+            🗑 {t('IntervalEditor.DeleteSelected')}
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelectedStandalone(new Set())}>
+            {t('IntervalEditor.Clear')}
+          </button>
+        </div>
+      )}
+
+      <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+        <SortableContext items={items.map((it) => it.id)} strategy={verticalListSortingStrategy}>
+          <div className="interval-list">
+            {items.map((item, index) => {
+              if (item.itemType === 'section') {
+                return (
+                  <SectionItemEditor
+                    key={item.id}
+                    section={item}
+                    path={[index]}
+                    depth={1}
+                    onUpdateSectionName={onUpdateSectionName}
+                    onDuplicateSection={onDuplicateSection}
+                    onDeleteSection={onDeleteSection}
+                    onSaveSectionAsTemplate={onSaveSectionAsTemplate}
+                    onAddIntervalToSection={onAddIntervalToSection}
+                    onAddSubsection={onAddSubsection}
+                    onOpenTemplatePicker={onOpenTemplatePicker}
+                    onEditInterval={onEditInterval}
+                    onDeleteInterval={onDeleteInterval}
+                    onDuplicateInterval={onDuplicateInterval}
+                    onReorder={onReorder}
+                  />
+                );
+              }
+
+              return (
+                <SortableStandaloneInterval
+                  key={item.id}
+                  iv={item}
+                  index={index}
+                  onEdit={onEditInterval}
+                  onDelete={onDeleteInterval}
+                  onDuplicate={onDuplicateInterval}
+                  isSelected={selectedStandalone.has(index)}
+                  onToggleSelect={toggleSelectStandalone}
+                />
+              );
+            })}
+          </div>
+        </SortableContext>
+      </DndContext>
+    </div>
+  );
+}

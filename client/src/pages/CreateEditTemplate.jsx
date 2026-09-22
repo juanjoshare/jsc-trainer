@@ -1,0 +1,503 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { useParams, useNavigate } from 'react-router-dom';
+import {
+  getSectionTemplate,
+  createSectionTemplate,
+  updateSectionTemplate,
+  getSectionTemplates,
+  saveSectionAsTemplate,
+  deleteSectionTemplate
+} from '../api';
+import { useConfig } from '../contexts/ConfigContext';
+import IntervalListEditor from '../components/IntervalListEditor';
+import IntervalFormModal from '../components/IntervalFormModal';
+import SectionTemplatePickerModal from '../components/SectionTemplatePickerModal';
+import { getRoutineStats, normalizeItems, calculateSubtreeDepth } from '../utils/routineCalculations';
+
+const createId = () =>
+  typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID()
+    : 'item_' + Math.random().toString(36).slice(2, 11);
+
+function cloneSubtreeWithNewIds(item) {
+  if (item.itemType === 'section') {
+    const childItems = Array.isArray(item.items) ? item.items : [];
+    return {
+      ...item,
+      id: createId(),
+      name: item.name ? `${item.name} (copy)` : 'Section',
+      items: childItems.map(cloneSubtreeWithNewIds)
+    };
+  }
+  return {
+    ...item,
+    id: createId(),
+    images: Array.isArray(item.images) ? item.images.map((img) => ({ ...img, id: createId() })) : []
+  };
+}
+
+export default function CreateEditTemplate({ showToast }) {
+  const { t } = useConfig();
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const isEdit = Boolean(id);
+
+  const [name, setName] = useState('');
+  const [nameError, setNameError] = useState('');
+  const [description, setDescription] = useState('');
+  const [items, setItems] = useState([]);
+  const [saving, setSaving] = useState(false);
+  const [loading, setLoading] = useState(isEdit);
+
+  // Sub-templates picker state
+  const [allTemplates, setAllTemplates] = useState([]);
+  const [pickerModalOpen, setPickerModalOpen] = useState(false);
+  const [pickerTargetPath, setPickerTargetPath] = useState(null);
+  const [pickerTargetDepth, setPickerTargetDepth] = useState(0);
+
+  // Modal state for Intervals
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingInterval, setEditingInterval] = useState(null);
+  const [editingIndex, setEditingIndex] = useState(-1);
+  const [targetPath, setTargetPath] = useState(null);
+
+  useEffect(() => {
+    getSectionTemplates()
+      .then(setAllTemplates)
+      .catch((err) => console.error('Failed to load templates:', err));
+
+    if (!isEdit) return;
+    setLoading(true);
+    getSectionTemplate(id)
+      .then((tpl) => {
+        setName(tpl.name || '');
+        setDescription(tpl.description || '');
+        setItems(normalizeItems(tpl.items || []));
+      })
+      .catch(() => {
+        showToast('Failed to load section template.', 'error');
+        navigate('/manage?tab=templates');
+      })
+      .finally(() => setLoading(false));
+  }, [id, isEdit, navigate, showToast]);
+
+  const stats = getRoutineStats(items);
+
+  const mutateTree = (fn) => {
+    setItems((prev) => {
+      const copy = JSON.parse(JSON.stringify(prev));
+      fn(copy);
+      return copy;
+    });
+  };
+
+  const getContainerListAtPath = (tree, path) => {
+    if (!path || path.length === 0) return tree;
+    let current = tree;
+    for (let i = 0; i < path.length; i++) {
+      const idx = path[i];
+      const section = current[idx];
+      if (!section) return null;
+      if (!Array.isArray(section.items)) {
+        section.items = [];
+      }
+      current = section.items;
+    }
+    return current;
+  };
+
+  // ── Interval Actions ──────────────────────────────
+  const openAddInterval = (path = null) => {
+    setEditingInterval(null);
+    setEditingIndex(-1);
+    setTargetPath(path);
+    setModalOpen(true);
+  };
+
+  const openEditInterval = (iv, intervalIdx, path = null) => {
+    setEditingInterval({ ...iv });
+    setEditingIndex(intervalIdx);
+    setTargetPath(path);
+    setModalOpen(true);
+  };
+
+  const handleSaveInterval = (iv) => {
+    const cleanInterval = {
+      ...iv,
+      id: iv.id || createId(),
+      duration: Number(iv.duration) || 30,
+      unit: iv.unit || 'seconds',
+      type: iv.type || 'work',
+      description: iv.description || '',
+      images: Array.isArray(iv.images) ? iv.images : []
+    };
+
+    mutateTree((tree) => {
+      if (targetPath == null || targetPath.length === 0) {
+        const standaloneItem = { ...cleanInterval, itemType: 'interval' };
+        if (editingIndex >= 0) {
+          tree[editingIndex] = standaloneItem;
+        } else {
+          tree.push(standaloneItem);
+        }
+      } else {
+        const container = getContainerListAtPath(tree, targetPath);
+        if (container) {
+          const itemToSave = { ...cleanInterval, itemType: 'interval' };
+          if (editingIndex >= 0) {
+            container[editingIndex] = itemToSave;
+          } else {
+            container.push(itemToSave);
+          }
+        }
+      }
+    });
+
+    setModalOpen(false);
+  };
+
+  const handleDeleteIntervals = (indices, path = null) => {
+    mutateTree((tree) => {
+      if (path == null || path.length === 0) {
+        const filtered = tree.filter((_, i) => !indices.includes(i));
+        tree.length = 0;
+        tree.push(...filtered);
+      } else {
+        const container = getContainerListAtPath(tree, path);
+        if (container) {
+          const filtered = container.filter((_, i) => !indices.includes(i));
+          container.length = 0;
+          container.push(...filtered);
+        }
+      }
+    });
+  };
+
+  const handleDuplicateInterval = (intervalIdx, path = null) => {
+    mutateTree((tree) => {
+      const container = getContainerListAtPath(tree, path);
+      if (container && container[intervalIdx]) {
+        const src = container[intervalIdx];
+        const clone = {
+          ...src,
+          id: createId(),
+          images: Array.isArray(src.images) ? src.images.map((img) => ({ ...img, id: createId() })) : []
+        };
+        container.splice(intervalIdx + 1, 0, clone);
+      }
+    });
+  };
+
+  // ── Section Actions ───────────────────────────────
+  const handleAddBlankSection = () => {
+    const sectionNumber = stats.sectionCount + 1;
+    const newSection = {
+      id: createId(),
+      itemType: 'section',
+      name: `${t('Playback.Section') || 'Section'} ${sectionNumber}`,
+      description: '',
+      items: []
+    };
+    setItems((prev) => [...prev, newSection]);
+  };
+
+  const handleAddSubsection = (parentPath, nextDepth) => {
+    if (nextDepth > 3) {
+      showToast('Maximum 3 levels of nesting reached.', 'error');
+      return;
+    }
+    const newSubsection = {
+      id: createId(),
+      itemType: 'section',
+      name: `Sub-section L${nextDepth}`,
+      description: '',
+      items: []
+    };
+
+    mutateTree((tree) => {
+      const container = getContainerListAtPath(tree, parentPath);
+      if (container) {
+        container.push(newSubsection);
+      }
+    });
+  };
+
+  const handleUpdateSectionName = (path, newName) => {
+    mutateTree((tree) => {
+      if (!path || path.length === 0) return;
+      let current = tree;
+      for (let i = 0; i < path.length - 1; i++) {
+        current = current[path[i]]?.items;
+        if (!current) return;
+      }
+      const targetSec = current[path[path.length - 1]];
+      if (targetSec && targetSec.itemType === 'section') {
+        targetSec.name = newName;
+      }
+    });
+  };
+
+  const handleDuplicateSection = (path) => {
+    mutateTree((tree) => {
+      if (!path || path.length === 0) return;
+      let current = tree;
+      for (let i = 0; i < path.length - 1; i++) {
+        current = current[path[i]]?.items;
+        if (!current) return;
+      }
+      const targetIdx = path[path.length - 1];
+      const targetSec = current[targetIdx];
+      if (targetSec && targetSec.itemType === 'section') {
+        const clone = cloneSubtreeWithNewIds(targetSec);
+        current.splice(targetIdx + 1, 0, clone);
+      }
+    });
+    showToast('Section duplicated!', 'success');
+  };
+
+  const handleDeleteSection = (path) => {
+    mutateTree((tree) => {
+      if (!path || path.length === 0) return;
+      let current = tree;
+      for (let i = 0; i < path.length - 1; i++) {
+        current = current[path[i]]?.items;
+        if (!current) return;
+      }
+      const targetIdx = path[path.length - 1];
+      current.splice(targetIdx, 1);
+    });
+  };
+
+  const handleReorder = (newItems) => setItems(newItems);
+
+  // ── Template Insertion ────────────────────────────
+  const handleOpenPickerModal = (path = null, depth = 0) => {
+    setPickerTargetPath(path);
+    setPickerTargetDepth(depth);
+    setPickerModalOpen(true);
+  };
+
+  const handleInsertTemplate = (template) => {
+    const tplDepth = calculateSubtreeDepth(template.items || []);
+    if (pickerTargetDepth + tplDepth > 3) {
+      showToast(`Cannot insert template: total depth (${pickerTargetDepth + tplDepth}) exceeds maximum 3 levels.`, 'error');
+      return;
+    }
+
+    const clonedSection = {
+      id: createId(),
+      itemType: 'section',
+      name: template.name || 'Section',
+      description: template.description || '',
+      items: (template.items || []).map(cloneSubtreeWithNewIds)
+    };
+
+    mutateTree((tree) => {
+      if (pickerTargetPath == null || pickerTargetPath.length === 0) {
+        tree.push(clonedSection);
+      } else {
+        const container = getContainerListAtPath(tree, pickerTargetPath);
+        if (container) {
+          container.push(clonedSection);
+        }
+      }
+    });
+
+    showToast('Section template inserted!', 'success');
+  };
+
+  // Save
+  const handleSave = async () => {
+    if (!name.trim()) {
+      setNameError(t('Toast.ErrorNameRequired') || 'Name is required.');
+      return;
+    }
+    if (stats.intervalCount === 0) {
+      showToast(t('Toast.ErrorNoIntervals') || 'Add at least one interval.', 'error');
+      return;
+    }
+
+    setSaving(true);
+    try {
+      const body = {
+        name: name.trim(),
+        description: description.trim(),
+        items
+      };
+      if (isEdit) {
+        await updateSectionTemplate(id, body);
+        showToast(t('Toast.SuccessTemplateUpdated') || 'Section template updated!', 'success');
+      } else {
+        await createSectionTemplate(body);
+        showToast(t('Toast.SuccessTemplateSaved') || 'Section template created!', 'success');
+      }
+      navigate('/manage?tab=templates');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="page-container">
+        <p style={{ color: 'var(--text-2)', textAlign: 'center', padding: 60 }}>
+          {t('CreateEdit.Loading') || 'Loading...'}
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="page-container">
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">
+            {isEdit
+              ? (t('TemplateEditor.EditTitle') || 'Edit Section Template')
+              : (t('TemplateEditor.CreateTitle') || 'Create Section Template')}
+          </h1>
+          <p className="page-subtitle">
+            {t('TemplateEditor.Subtitle') || 'Design reusable section blocks with intervals and nested sub-sections'}
+          </p>
+        </div>
+      </div>
+
+      <div className="form-group">
+        <label className="form-label" htmlFor="template-name">
+          {t('TemplateModal.TemplateName') || 'Template Name'}
+        </label>
+        <input
+          id="template-name"
+          className={`form-input${nameError ? ' error' : ''}`}
+          type="text"
+          value={name}
+          maxLength={80}
+          placeholder={t('TemplateModal.TemplateNamePlaceholder') || 'e.g., Warmup 5-Min, Core Tabata'}
+          onChange={(e) => {
+            setName(e.target.value);
+            if (nameError) setNameError('');
+          }}
+        />
+        {nameError && <span className="form-error">{nameError}</span>}
+      </div>
+
+      <div className="form-group">
+        <label className="form-label" htmlFor="template-description">
+          {t('TemplateModal.Description') || 'Description (Optional)'}
+        </label>
+        <textarea
+          id="template-description"
+          className="form-input form-textarea"
+          value={description}
+          onChange={(e) => setDescription(e.target.value.slice(0, 500))}
+          placeholder={t('TemplateModal.DescriptionPlaceholder') || 'Notes about this section template...'}
+          rows={3}
+        />
+      </div>
+
+      {/* Structure & Intervals Section */}
+      <div style={{ marginBottom: 24 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+          <h2 style={{ fontSize: '1.1rem', fontWeight: 700 }}>
+            {t('CreateEdit.Intervals') || 'Intervals & Sub-sections'}
+          </h2>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={handleAddBlankSection}>
+              📁 + {t('CreateEdit.AddBlankSection') || 'Blank Section'}
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => handleOpenPickerModal(null, 0)}
+              title={t('CreateEdit.FromTemplate') || 'From Template...'}
+            >
+              📑 {t('CreateEdit.FromTemplate') || 'From Template...'}
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => openAddInterval(null)}>
+              + {t('CreateEdit.AddInterval') || 'Add Interval'}
+            </button>
+          </div>
+        </div>
+
+        {/* Live Duration Summary Bar */}
+        <div className="routine-live-summary">
+          <div className="routine-live-summary-item">
+            <span className="summary-label">{t('CreateEdit.TotalDuration') || 'Total Duration'}:</span>
+            <span className="summary-value duration-val">⏱ {stats.formattedDuration}</span>
+          </div>
+          <div className="routine-live-summary-divider" />
+          <div className="routine-live-summary-item">
+            <span className="summary-label">{t('CreateEdit.SummarySections') || 'Sections'}:</span>
+            <span className="summary-value">{stats.sectionCount}</span>
+          </div>
+          <div className="routine-live-summary-divider" />
+          <div className="routine-live-summary-item">
+            <span className="summary-label">{t('CreateEdit.SummaryIntervals') || 'Total Intervals'}:</span>
+            <span className="summary-value">{stats.intervalCount}</span>
+          </div>
+        </div>
+
+        {/* List Editor */}
+        <IntervalListEditor
+          items={items}
+          onReorder={handleReorder}
+          onEditInterval={openEditInterval}
+          onDeleteInterval={handleDeleteIntervals}
+          onDuplicateInterval={handleDuplicateInterval}
+          onUpdateSectionName={handleUpdateSectionName}
+          onDuplicateSection={handleDuplicateSection}
+          onDeleteSection={handleDeleteSection}
+          onSaveSectionAsTemplate={() => {}}
+          onAddIntervalToSection={(path) => openAddInterval(path)}
+          onAddSubsection={handleAddSubsection}
+          onOpenTemplatePicker={handleOpenPickerModal}
+        />
+      </div>
+
+      {/* Actions */}
+      <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', paddingTop: 8 }}>
+        <button type="button" className="btn btn-ghost" onClick={() => navigate('/manage?tab=templates')}>
+          {t('CreateEdit.Cancel') || 'Cancel'}
+        </button>
+        <button type="button" className="btn btn-primary btn-lg" disabled={saving} onClick={handleSave}>
+          {saving
+            ? (t('CreateEdit.Saving') || 'Saving...')
+            : isEdit
+            ? (t('CreateEdit.SaveChanges') || 'Save Changes')
+            : `✦ ${t('TemplateEditor.SaveTemplate') || 'Save Template'}`}
+        </button>
+      </div>
+
+      {/* Interval Modal */}
+      {modalOpen && (
+        <IntervalFormModal
+          interval={editingInterval}
+          onSave={handleSaveInterval}
+          onClose={() => setModalOpen(false)}
+        />
+      )}
+
+      {/* Template Picker Modal */}
+      {pickerModalOpen && (
+        <SectionTemplatePickerModal
+          templates={allTemplates}
+          targetDepth={pickerTargetDepth}
+          onSelectTemplate={handleInsertTemplate}
+          onDeleteTemplate={async (tplId) => {
+            try {
+              await deleteSectionTemplate(tplId);
+              showToast(t('Toast.SuccessTemplateDeleted') || 'Template deleted.', 'success');
+              const updated = await getSectionTemplates();
+              setAllTemplates(updated);
+            } catch (err) {
+              showToast(err.message, 'error');
+            }
+          }}
+          onClose={() => setPickerModalOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

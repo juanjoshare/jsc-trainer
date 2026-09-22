@@ -1,0 +1,54 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [ "master", "main" ]
+  workflow_dispatch: # Allows you to run this workflow manually from the Actions tab
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout Repository
+      uses: actions/checkout@v3
+
+    - name: Setup Node.js
+      uses: actions/setup-node@v3
+      with:
+        node-version: 18
+        cache: 'npm'
+        cache-dependency-path: 'client/package-lock.json'
+
+    - name: Install Dependencies
+      working-directory: ./client
+      run: npm install
+
+    - name: Build Web App
+      working-directory: ./client
+      run: npm run build
+
+    - name: Sync Capacitor Android
+      working-directory: ./client
+      run: npx cap sync android
+
+    - name: Setup Java
+      uses: actions/setup-java@v3
+      with:
+        distribution: 'temurin'
+        java-version: '17'
+        cache: 'gradle'
+
+    - name: Grant Execute Permission to Gradle Wrapper
+      working-directory: ./client/android
+      run: chmod +x gradlew
+
+    - name: Build Android APK
+      working-directory: ./client/android
+      run: ./gradlew assembleDebug
+
+    - name: Upload APK Artifact
+      uses: actions/upload-artifact@v3
+      with:
+        name: RoutineTrainer-Android-App
+        path: client/android/app/build/outputs/apk/debug/app-debug.apk

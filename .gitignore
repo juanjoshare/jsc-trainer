@@ -1,0 +1,8 @@
+node_modules/
+client/node_modules/
+mobile/node_modules/
+client/dist/
+client/android/
+.env
+*.local
+mobile/

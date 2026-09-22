@@ -1,0 +1,147 @@
+{
+  "routines": [
+    {
+      "id": "1d64dca3-eeab-4169-ae95-eb03d67d4eca",
+      "name": "Morning Stretch",
+      "intervals": [
+        {
+          "id": "ab285f94-42d5-41f0-905d-b18642b15858",
+          "duration": 30,
+          "unit": "seconds",
+          "type": "warmup",
+          "description": "Arm circles"
+        },
+        {
+          "id": "591c161e-8530-49fd-9a74-dc6f7dceebcd",
+          "duration": 60,
+          "unit": "seconds",
+          "type": "work",
+          "description": "Forward fold hold"
+        },
+        {
+          "id": "641f817a-2119-4af4-aa6b-c2864ce53056",
+          "duration": 30,
+          "unit": "seconds",
+          "type": "rest",
+          "description": "Shake it out"
+        },
+        {
+          "id": "3f881cb9-e610-4f23-85a2-554b0c1d7c86",
+          "duration": 60,
+          "unit": "seconds",
+          "type": "work",
+          "description": "Pigeon stretch each side"
+        },
+        {
+          "id": "d1436cd2-1715-471a-97c6-ff389203dbd0",
+          "duration": 20,
+          "unit": "seconds",
+          "type": "cooldown",
+          "description": "Deep breaths"
+        }
+      ],
+      "schedule": {
+        "daysOfWeek": [
+          "mon",
+          "wed",
+          "fri"
+        ],
+        "timeOfDay": "07:00"
+      }
+    },
+    {
+      "id": "ecf280d8-0bb9-4823-a9b3-b90bb24138a3",
+      "name": "Guitar",
+      "description": "Downpicking Day",
+      "intervals": [
+        {
+          "id": "dea42df5-74b9-4593-95d1-8cf6612e5fb6",
+          "duration": 120,
+          "unit": "seconds",
+          "type": "warmup",
+          "description": "Downpicking  - Corcheas 150 bpm"
+        },
+        {
+          "id": "a92a0b8b-5b25-4ad3-a919-fd66074d2eba",
+          "duration": 60,
+          "unit": "seconds",
+          "type": "rest",
+          "description": ""
+        },
+        {
+          "id": "8e2aaed2-e8e9-44cc-9cad-4d154d09fcaa",
+          "duration": 120,
+          "unit": "seconds",
+          "type": "warmup",
+          "description": "Downpicking - Semicorcheas 95 bpm"
+        },
+        {
+          "id": "eb18bd5f-5442-4222-a325-8dca6e801b22",
+          "duration": 60,
+          "unit": "seconds",
+          "type": "rest",
+          "description": ""
+        },
+        {
+          "id": "4efaa3fa-e8cc-4b59-a6f0-ef5a270b60b9",
+          "duration": 120,
+          "unit": "seconds",
+          "type": "warmup",
+          "description": "Downpicking - Semicorcheas 95 bpm"
+        },
+        {
+          "id": "26f2f252-456d-4878-be61-cfc3e2e54cd2",
+          "duration": 60,
+          "unit": "seconds",
+          "type": "rest",
+          "description": ""
+        }
+      ],
+      "schedule": null
+    },
+    {
+      "id": "7612b99e-2675-48d7-948c-b06415fb1d88",
+      "name": "Test Routine",
+      "intervals": [
+        {
+          "id": "bf31eee0-088f-4b5f-ac11-18f41ef1e916",
+          "duration": 30,
+          "unit": "seconds",
+          "type": "work",
+          "description": ""
+        }
+      ],
+      "schedule": null
+    },
+    {
+      "id": "5ef7d9a5-9387-4d4f-9d14-8682fbf6327d",
+      "name": "Save Test",
+      "description": "This should be saved now",
+      "intervals": [
+        {
+          "id": "719768c7-03f3-495d-9750-1f7ccade7131",
+          "duration": 30,
+          "unit": "seconds",
+          "type": "work",
+          "description": ""
+        }
+      ],
+      "schedule": null
+    },
+    {
+      "id": "ed0e73cd-b2c3-48ed-acca-a111c092a9f6",
+      "name": "Agent Authored Routine",
+      "description": "This is my description testing the fix!",
+      "intervals": [
+        {
+          "id": "f029c66c-5cb0-4cf5-a223-2094dd77d78e",
+          "duration": 5,
+          "unit": "seconds",
+          "type": "work",
+          "description": ""
+        }
+      ],
+      "schedule": null
+    }
+  ]
+}
