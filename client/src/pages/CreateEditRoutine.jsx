@@ -15,6 +15,7 @@ import IntervalFormModal from '../components/IntervalFormModal';
 import SaveSectionTemplateModal from '../components/SaveSectionTemplateModal';
 import SectionTemplatePickerModal from '../components/SectionTemplatePickerModal';
 import ScheduleSection from '../components/ScheduleSection';
+import EditorStickyBar from '../components/EditorStickyBar';
 import { getRoutineStats, normalizeItems, calculateSubtreeDepth } from '../utils/routineCalculations';
 import { exportRoutineToCSV, parseRoutineFromCSV } from '../utils/csvRoutineHelper';
 
@@ -71,6 +72,25 @@ export default function CreateEditRoutine({ showToast }) {
   const [editingInterval, setEditingInterval] = useState(null);
   const [editingIndex, setEditingIndex] = useState(-1);
   const [targetPath, setTargetPath] = useState(null); // null = root standalone, array of indices = section path
+
+  // Floating sticky bottom bar state
+  const [showStickyBar, setShowStickyBar] = useState(false);
+  const summaryBarRef = useRef(null);
+
+  useEffect(() => {
+    const el = summaryBarRef.current;
+    if (!el) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        setShowStickyBar(!entry.isIntersecting && entry.boundingClientRect.top < 0);
+      },
+      { threshold: 0 }
+    );
+
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   // Load routine for edit & load templates
   useEffect(() => {
@@ -498,7 +518,7 @@ export default function CreateEditRoutine({ showToast }) {
   }
 
   return (
-    <div className="page-container">
+    <div className="page-container editor-page-with-sticky">
       <div className="page-header">
         <div>
           <h1 className="page-title">{isEdit ? t('CreateEdit.EditTitle') : t('CreateEdit.CreateTitle')}</h1>
@@ -614,7 +634,7 @@ export default function CreateEditRoutine({ showToast }) {
         </div>
 
         {/* Live Duration Summary Bar */}
-        <div className="routine-live-summary">
+        <div ref={summaryBarRef} className="routine-live-summary">
           <div className="routine-live-summary-item">
             <span className="summary-label">{t('CreateEdit.TotalDuration')}:</span>
             <span className="summary-value duration-val">⏱ {stats.formattedDuration}</span>
@@ -696,6 +716,15 @@ export default function CreateEditRoutine({ showToast }) {
           onClose={() => setPickerModalOpen(false)}
         />
       )}
+
+      {/* Floating Sticky Action Bar for Easy Scrolling */}
+      <EditorStickyBar
+        visible={showStickyBar}
+        stats={stats}
+        onAddInterval={() => openAddInterval(null)}
+        onAddBlankSection={handleAddBlankSection}
+        onOpenTemplatePicker={() => handleOpenPickerModal(null, 0)}
+      />
     </div>
   );
 }
