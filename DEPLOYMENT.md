@@ -25,7 +25,7 @@
    npm run build --prefix client
    npx --prefix client cap sync android
    ```
-4. Build signed release AAB/APK (using JDK 17 + Android SDK):
+4. Build signed release AAB/APK (using JDK 21 + Android SDK):
    ```bash
    cd client/android
    ./gradlew bundleRelease   # Play Store AAB

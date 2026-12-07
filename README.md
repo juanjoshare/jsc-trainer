@@ -19,7 +19,7 @@
 
 - **Node.js** `v18+` (verified on `v25.8.2`) and **npm**
 - **Production Backend**: Windows IIS with ASP.NET `.NET Framework 4.7.2+` and URL Rewrite Module (optional SQL Server / LocalDB via `schema.sql`)
-- **Android Build**: JDK 17 + Android SDK (configured in `.github/workflows/android-build.yml`)
+- **Android Build**: JDK 21 + Android SDK (configured in `.github/workflows/android-build.yml`)
 - **Local C# Backend Tests (macOS/Linux)**: Mono (`mcs` / `mono`)
 
 ---
