@@ -16,8 +16,9 @@ import SaveSectionTemplateModal from '../components/SaveSectionTemplateModal';
 import SectionTemplatePickerModal from '../components/SectionTemplatePickerModal';
 import ScheduleSection from '../components/ScheduleSection';
 import EditorStickyBar from '../components/EditorStickyBar';
-import { getRoutineStats, normalizeItems, calculateSubtreeDepth } from '../utils/routineCalculations';
+import { getRoutineStats, normalizeItems, calculateSubtreeDepth, validateRoutineStructure } from '../utils/routineCalculations';
 import { exportRoutineToCSV, parseRoutineFromCSV } from '../utils/csvRoutineHelper';
+import { compressImageFile } from '../utils/imageCompressor';
 
 const createId = () =>
   typeof crypto !== 'undefined' && crypto.randomUUID
@@ -54,10 +55,17 @@ export default function CreateEditRoutine({ showToast }) {
   const [nameError, setNameError] = useState('');
   const [description, setDescription] = useState('');
   const [activity, setActivity] = useState(defaultActivity);
+  const [difficulty, setDifficulty] = useState('intermediate');
+  const [tagsText, setTagsText] = useState('');
+  const [isFavorite, setIsFavorite] = useState(false);
+  const [visibility, setVisibility] = useState('private');
+  const [coverImage, setCoverImage] = useState(null);
+  const [timestamps, setTimestamps] = useState({ createdAt: null, updatedAt: null });
   const [items, setItems] = useState([]);
   const [schedule, setSchedule] = useState(null);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(isEdit);
+  const coverInputRef = useRef(null);
 
   // Templates state
   const [templates, setTemplates] = useState([]);
@@ -105,6 +113,12 @@ export default function CreateEditRoutine({ showToast }) {
         setName(r.name);
         setDescription(r.description || '');
         setActivity(r.activity || defaultActivity);
+        setDifficulty(r.difficulty || 'intermediate');
+        setTagsText(Array.isArray(r.tags) ? r.tags.join(', ') : '');
+        setIsFavorite(Boolean(r.isFavorite));
+        setVisibility(r.visibility === 'shared' ? 'shared' : 'private');
+        setCoverImage(r.coverImage || null);
+        setTimestamps({ createdAt: r.createdAt || null, updatedAt: r.updatedAt || null });
         setItems(normalizeItems(r));
         setSchedule(r.schedule);
       })
@@ -330,7 +344,37 @@ export default function CreateEditRoutine({ showToast }) {
     });
   };
 
+  const handleUpdateSectionProps = (path, patch) => {
+    mutateTree((tree) => {
+      if (!path || path.length === 0) return;
+      let current = tree;
+      for (let i = 0; i < path.length - 1; i++) {
+        current = current[path[i]]?.items;
+        if (!current) return;
+      }
+      const targetSec = current[path[path.length - 1]];
+      if (targetSec && targetSec.itemType === 'section') {
+        Object.assign(targetSec, patch);
+      }
+    });
+  };
+
   const handleReorder = (newItems) => setItems(newItems);
+
+  const handleReorderAtPath = (path, newChildren) => {
+    mutateTree((tree) => {
+      if (!path || path.length === 0) return;
+      let current = tree;
+      for (let i = 0; i < path.length - 1; i++) {
+        current = current[path[i]]?.items;
+        if (!current) return;
+      }
+      const targetSec = current[path[path.length - 1]];
+      if (targetSec && targetSec.itemType === 'section') {
+        targetSec.items = newChildren;
+      }
+    });
+  };
 
   // ── Section Templates Handling ────────────────────
   const handleOpenSaveTemplate = (section) => {
@@ -363,6 +407,9 @@ export default function CreateEditRoutine({ showToast }) {
       itemType: 'section',
       name: template.name || 'Section',
       description: template.description || '',
+      repetitions: Math.max(1, parseInt(template.repetitions, 10) || 1),
+      restBetweenRepsSec: Math.max(0, parseInt(template.restBetweenRepsSec, 10) || 0),
+      restAfterSectionSec: Math.max(0, parseInt(template.restAfterSectionSec, 10) || 0),
       items: (template.items || []).map(cloneSubtreeWithNewIds)
     };
 
@@ -460,6 +507,11 @@ export default function CreateEditRoutine({ showToast }) {
         setNameError('');
         setDescription(parsed.description || '');
         setActivity(parsed.activity || defaultActivity);
+        setDifficulty(parsed.difficulty || 'intermediate');
+        setTagsText(Array.isArray(parsed.tags) ? parsed.tags.join(', ') : '');
+        setIsFavorite(Boolean(parsed.isFavorite));
+        setVisibility(parsed.visibility === 'shared' ? 'shared' : 'private');
+        setCoverImage(parsed.coverImage || null);
         setItems(normalized);
         setSchedule(parsed.schedule || null);
         showToast('Routine imported successfully! Review and save.', 'success');
@@ -471,6 +523,19 @@ export default function CreateEditRoutine({ showToast }) {
     e.target.value = '';
   };
 
+  const handleCoverUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const compressed = await compressImageFile(file, { maxSizeBytes: 512 * 1024, maxDimension: 1200 });
+      setCoverImage(compressed.dataUrl);
+    } catch (err) {
+      showToast(err.message || 'Failed to process cover image.', 'error');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
   // Save
   const handleSave = async () => {
     if (!name.trim()) {
@@ -478,8 +543,14 @@ export default function CreateEditRoutine({ showToast }) {
       return;
     }
     if (nameError) return;
-    if (stats.intervalCount === 0) {
-      showToast(t('Toast.ErrorNoIntervals'), 'error');
+    const tags = tagsText
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    const validationErrors = validateRoutineStructure({ name, items });
+    if (validationErrors.length > 0) {
+      showToast(validationErrors[0], 'error');
       return;
     }
 
@@ -489,6 +560,11 @@ export default function CreateEditRoutine({ showToast }) {
         name: name.trim(),
         description: description.trim(),
         activity,
+        difficulty,
+        tags,
+        isFavorite,
+        visibility,
+        coverImage,
         items,
         schedule
       };
@@ -578,24 +654,124 @@ export default function CreateEditRoutine({ showToast }) {
         {nameError && <span className="form-error">{nameError}</span>}
       </div>
 
-      <div className="form-group">
-        <label className="form-label" htmlFor="routine-activity">
-          {t('CreateEdit.Activity')}
-        </label>
-        <select
-          id="routine-activity"
-          className="form-select"
-          value={activity}
-          onChange={(e) => setActivity(e.target.value)}
-        >
-          <option value="">{t('CreateEdit.ActivityPlaceholder')}</option>
-          {config.activities.map((act) => (
-            <option key={act.id} value={act.id}>
-              {act.name}
-            </option>
-          ))}
-        </select>
+      <div className="form-row-3">
+        <div className="form-group">
+          <label className="form-label" htmlFor="routine-activity">
+            {t('CreateEdit.Activity')}
+          </label>
+          <select
+            id="routine-activity"
+            className="form-select"
+            value={activity}
+            onChange={(e) => setActivity(e.target.value)}
+          >
+            <option value="">{t('CreateEdit.ActivityPlaceholder')}</option>
+            {config.activities.map((act) => (
+              <option key={act.id} value={act.id}>
+                {act.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label" htmlFor="routine-difficulty">
+            {t('CreateEdit.Difficulty') || 'Difficulty'}
+          </label>
+          <select
+            id="routine-difficulty"
+            className="form-select"
+            value={difficulty}
+            onChange={(e) => setDifficulty(e.target.value)}
+          >
+            <option value="beginner">{t('Difficulty.Beginner') || 'Beginner'}</option>
+            <option value="intermediate">{t('Difficulty.Intermediate') || 'Intermediate'}</option>
+            <option value="advanced">{t('Difficulty.Advanced') || 'Advanced'}</option>
+          </select>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label" htmlFor="routine-visibility">
+            {t('CreateEdit.Visibility') || 'Visibility'}
+          </label>
+          <select
+            id="routine-visibility"
+            className="form-select"
+            value={visibility}
+            onChange={(e) => setVisibility(e.target.value)}
+          >
+            <option value="private">{t('Visibility.Private') || 'Private'}</option>
+            <option value="shared">{t('Visibility.Shared') || 'Shared'}</option>
+          </select>
+        </div>
       </div>
+
+      <div className="form-row">
+        <div className="form-group">
+          <label className="form-label" htmlFor="routine-tags">
+            {t('CreateEdit.Tags') || 'Tags (comma separated)'}
+          </label>
+          <input
+            id="routine-tags"
+            className="form-input"
+            type="text"
+            value={tagsText}
+            onChange={(e) => setTagsText(e.target.value)}
+            placeholder={t('CreateEdit.TagsPlaceholder') || 'HIIT, Full Body, No Equipment'}
+          />
+        </div>
+
+        <div className="form-group" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${isFavorite ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={() => setIsFavorite((f) => !f)}
+            >
+              {isFavorite ? '★ ' : '☆ '}{t('CreateEdit.Favorite') || 'Favorite'}
+            </button>
+
+            <input
+              ref={coverInputRef}
+              type="file"
+              accept="image/*"
+              style={{ display: 'none' }}
+              onChange={handleCoverUpload}
+            />
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => coverInputRef.current?.click()}
+            >
+              🖼 {coverImage ? (t('CreateEdit.ChangeCover') || 'Change Cover') : (t('CreateEdit.AddCover') || 'Cover Image')}
+            </button>
+            {coverImage && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCoverImage(null)}>
+                ✕
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {coverImage && (
+        <div style={{ marginBottom: 16 }}>
+          <img
+            src={coverImage}
+            alt="Routine cover"
+            style={{ maxHeight: 140, borderRadius: 'var(--radius)', border: '1px solid var(--border)', objectFit: 'cover' }}
+          />
+        </div>
+      )}
+
+      {isEdit && timestamps.createdAt && (
+        <div style={{ fontSize: '0.78rem', color: 'var(--text-3)', marginBottom: 14, display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+          <span>{t('CreateEdit.CreatedAt') || 'Created'}: {new Date(timestamps.createdAt).toLocaleString()}</span>
+          {timestamps.updatedAt && (
+            <span>{t('CreateEdit.UpdatedAt') || 'Updated'}: {new Date(timestamps.updatedAt).toLocaleString()}</span>
+          )}
+        </div>
+      )}
 
       <div className="form-group">
         <label className="form-label" htmlFor="routine-description">
@@ -655,10 +831,12 @@ export default function CreateEditRoutine({ showToast }) {
         <IntervalListEditor
           items={items}
           onReorder={handleReorder}
+          onReorderAtPath={handleReorderAtPath}
           onEditInterval={openEditInterval}
           onDeleteInterval={handleDeleteIntervals}
           onDuplicateInterval={handleDuplicateInterval}
           onUpdateSectionName={handleUpdateSectionName}
+          onUpdateSectionProps={handleUpdateSectionProps}
           onDuplicateSection={handleDuplicateSection}
           onDeleteSection={handleDeleteSection}
           onSaveSectionAsTemplate={handleOpenSaveTemplate}

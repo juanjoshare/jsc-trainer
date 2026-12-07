@@ -1,212 +1,520 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { getRoutine, createSession } from '../api';
+import { getRoutine, createSession, updateSession } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
-import { playIntervalChange, playComplete } from '../sounds';
+import { playIntervalChange, playCountdownTick, playComplete } from '../sounds';
 import { flattenRoutineItems, intervalToSeconds, formatTimeMMSS, formatDuration } from '../utils/routineCalculations';
-
-const STATUS = { IDLE: 'idle', RUNNING: 'running', PAUSED: 'paused', DONE: 'done' };
+import {
+  TIMER_STATUS,
+  createTimerState,
+  startTimerState,
+  pauseTimerState,
+  resumeTimerState,
+  restartCurrentInterval,
+  jumpToInterval,
+  advanceTimerState
+} from '../utils/timerEngine';
+import { speakText, stopSpeaking } from '../utils/speechService';
+import {
+  requestWakeLock,
+  releaseWakeLock,
+  updateMediaSession,
+  clearMediaSession,
+  requestNotificationPermission,
+  sendBackgroundNotification
+} from '../utils/wakeLockAndMedia';
+import {
+  startNativeWorkoutService,
+  updateNativeWorkoutService,
+  stopNativeWorkoutService,
+  addNativeWorkoutActionListener,
+  requestNativeNotificationPermission
+} from '../utils/nativePlatform';
+import { adsService } from '../services/adsService';
+import { trackProductEvent, ANALYTICS_EVENTS } from '../services/analyticsService';
 
 export default function Playback() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { config, t } = useConfig();
 
-  // Build a lookup map from config interval types
-  const typeMap = {};
-  (config?.intervalTypes || []).forEach((it) => {
-    typeMap[it.value] = it;
-  });
+  const typeMap = useMemo(() => {
+    const map = {};
+    (config?.intervalTypes || []).forEach((it) => {
+      map[it.value] = it;
+    });
+    return map;
+  }, [config?.intervalTypes]);
 
-  const resolveType = (typeValue) => {
-    const def = typeMap[typeValue];
-    return {
-      label: def?.label || typeValue?.charAt(0).toUpperCase() + typeValue?.slice(1) || '—',
-      color: def?.color || 'var(--text-2)'
-    };
-  };
+  const resolveType = useCallback(
+    (typeValue, customColor = null) => {
+      const def = typeMap[typeValue];
+      return {
+        label: def?.label || (typeValue ? typeValue.charAt(0).toUpperCase() + typeValue.slice(1) : '—'),
+        color: customColor || def?.color || 'var(--text-2)',
+        icon: def?.icon || '',
+        sound: def?.sound || 'bell'
+      };
+    },
+    [typeMap]
+  );
 
   const [routine, setRoutine] = useState(null);
   const [queue, setQueue] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [status, setStatus] = useState(STATUS.IDLE);
-  const [currentIdx, setCurrentIdx] = useState(0);
-  const [remaining, setRemaining] = useState(0);
-  const [elapsedTotal, setElapsedTotal] = useState(0);
+  const [timerState, setTimerState] = useState(() => createTimerState([], { prepSec: 0 }));
+  const timerStateRef = useRef(timerState);
+  timerStateRef.current = timerState;
 
-  // Lightbox modal state for enlarged image
+  const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(() => config?.soundVolume ?? 0.8);
+  const [isLocked, setIsLocked] = useState(false);
+  const [showEndConfirm, setShowEndConfirm] = useState(false);
   const [activeLightboxImg, setActiveLightboxImg] = useState(null);
+  const [flash, setFlash] = useState(null);
+  const [startedAtIso, setStartedAtIso] = useState(null);
+  const [completedAtIso, setCompletedAtIso] = useState(null);
+  const [savedSessionId, setSavedSessionId] = useState(null);
+  const [sessionNotes, setSessionNotes] = useState('');
+  const [notesSaved, setNotesSaved] = useState(false);
 
-  // Visual flash state
-  const [flash, setFlash] = useState(null); // null | { color, label }
   const flashTimerRef = useRef(null);
+  const tickerRef = useRef(null);
+  const lastSpokenHalfwayRef = useRef(null);
 
-  const timerRef = useRef(null);
-  const statusRef = useRef(status);
-  statusRef.current = status;
-  const currentIdxRef = useRef(currentIdx);
-  currentIdxRef.current = currentIdx;
-  const remainingRef = useRef(remaining);
-  remainingRef.current = remaining;
-  const queueRef = useRef(queue);
-  queueRef.current = queue;
+  const effectiveSoundVol = muted || config?.soundEnabled === false ? 0 : volume;
+  const effectiveVoiceVol = muted || !config?.voiceEnabled ? 0 : config?.voiceVolume ?? volume;
 
-  // Show a visual flash for 2 seconds
   const showFlash = useCallback((color, customLabel) => {
     clearTimeout(flashTimerRef.current);
     setFlash({ color: color || 'var(--primary)', label: customLabel });
-    flashTimerRef.current = setTimeout(() => setFlash(null), 2000);
+    flashTimerRef.current = setTimeout(() => setFlash(null), 1800);
   }, []);
 
-  // Load
+  const vibrateSafe = useCallback(
+    (pattern) => {
+      if (config?.vibrationEnabled !== false && typeof navigator !== 'undefined' && navigator.vibrate) {
+        try {
+          navigator.vibrate(pattern);
+        } catch {
+          // ignore
+        }
+      }
+    },
+    [config?.vibrationEnabled]
+  );
+
+  const announceInterval = useCallback(
+    (iv, nextIv) => {
+      if (!iv) return;
+      const resolved = resolveType(iv.type, iv.customColor);
+      const soundKey = iv.sound || resolved.sound || 'bell';
+      playIntervalChange(soundKey, effectiveSoundVol);
+      vibrateSafe([110, 50, 110]);
+
+      if (effectiveVoiceVol > 0) {
+        const lang = config?.language || 'en';
+        const exerciseText = iv.description || resolved.label;
+        const nextText = nextIv ? nextIv.description || resolveType(nextIv.type, nextIv.customColor).label : '';
+        const spoken =
+          lang === 'es'
+            ? `${resolved.label}: ${exerciseText}${nextText ? `. Siguiente: ${nextText}` : ''}`
+            : `${resolved.label}: ${exerciseText}${nextText ? `. Next: ${nextText}` : ''}`;
+        speakText(spoken, { language: lang, volume: effectiveVoiceVol });
+      }
+    },
+    [resolveType, effectiveSoundVol, effectiveVoiceVol, config?.language, vibrateSafe]
+  );
+
+  const saveCompletedSession = useCallback(
+    (finalState, status = 'completed', customNotes = '') => {
+      if (!routine) return;
+      const completedAt = new Date().toISOString();
+      setCompletedAtIso(completedAt);
+      const totalPlannedSec = queue.reduce((s, iv) => s + intervalToSeconds(iv), 0);
+      const actualSec = Math.max(1, Math.round(finalState.elapsedTotalMs / 1000));
+      const uniqueBlocksCompleted = new Set(
+        queue.slice(0, finalState.currentIdx + (status === 'completed' ? 1 : 0))
+          .filter((iv) => iv.baseSectionId)
+          .map((iv) => iv.baseSectionId)
+      ).size;
+
+      createSession({
+        routineId: routine.id,
+        routineName: routine.name,
+        activity: routine.activity,
+        startedAt: startedAtIso || completedAt,
+        completedAt,
+        totalDurationSec: actualSec,
+        plannedDurationSec: totalPlannedSec,
+        intervalCount: queue.length,
+        completedIntervals: status === 'completed' ? queue.length - finalState.skippedCount : finalState.completedCount,
+        skippedIntervals: finalState.skippedCount,
+        completedBlocks: uniqueBlocksCompleted,
+        status,
+        notes: customNotes
+      })
+        .then((saved) => {
+          if (saved?.id) setSavedSessionId(saved.id);
+          trackProductEvent(ANALYTICS_EVENTS.SESSION_SAVED, { status, durationSec: actualSec });
+        })
+        .catch((err) => console.error('Failed to save session:', err));
+    },
+    [routine, queue, startedAtIso]
+  );
+
+  // Enforce strict no-ads mode during active workout route
   useEffect(() => {
+    adsService.syncRouteAndWorkoutState('/playback', true);
+    return () => {
+      adsService.syncRouteAndWorkoutState('/', false);
+    };
+  }, []);
+
+  // Load routine
+  useEffect(() => {
+    setLoading(true);
     getRoutine(id)
       .then((r) => {
         setRoutine(r);
         const flat = flattenRoutineItems(r);
         setQueue(flat);
-        if (flat.length > 0) {
-          setRemaining(intervalToSeconds(flat[0]));
-        }
+        const prepSec = Number(config?.prepTimeSec ?? 0);
+        const initial = createTimerState(flat, { prepSec });
+        setTimerState(initial);
+        timerStateRef.current = initial;
       })
       .catch(() => navigate('/play-today'))
       .finally(() => setLoading(false));
+
     return () => {
-      clearInterval(timerRef.current);
+      clearInterval(tickerRef.current);
       clearTimeout(flashTimerRef.current);
+      stopSpeaking();
+      releaseWakeLock();
+      clearMediaSession();
+      stopNativeWorkoutService();
     };
   }, [id, navigate]);
 
-  // Tick engine
-  const tick = useCallback(() => {
-    if (statusRef.current !== STATUS.RUNNING || !routine || queueRef.current.length === 0) return;
+  const processEvents = useCallback(
+    (events, nextState) => {
+      for (const ev of events) {
+        if (ev.type === 'countdown_tick' || ev.type === 'pre_change_tick') {
+          playCountdownTick(effectiveSoundVol, ev.seconds === 1);
+          if (config?.voiceTimeRemaining && effectiveVoiceVol > 0 && ev.seconds <= 5) {
+            speakText(String(ev.seconds), {
+              language: config?.language || 'en',
+              volume: effectiveVoiceVol,
+              interrupt: false
+            });
+          }
+        } else if (ev.type === 'interval_start' || ev.type === 'interval_change') {
+          const iv = ev.interval;
+          const nextIv = nextState.queue[ev.index + 1] || null;
+          const resolved = resolveType(iv.type, iv.customColor);
+          announceInterval(iv, nextIv);
+          sendBackgroundNotification(
+            `${routine?.name || 'JSCTrainer'} · ${resolved.label}`,
+            iv.description || formatTimeMMSS(intervalToSeconds(iv))
+          );
 
-    setElapsedTotal((p) => p + 1);
-
-    const newRemaining = remainingRef.current - 1;
-    if (newRemaining <= 0) {
-      // Advance
-      const nextIdx = currentIdxRef.current + 1;
-      const currentQueue = queueRef.current;
-
-      if (nextIdx >= currentQueue.length) {
-        // Done!
-        clearInterval(timerRef.current);
-        setStatus(STATUS.DONE);
-        setRemaining(0);
-
-        // Save the session!
-        createSession({
-          routineId: routine.id,
-          routineName: routine.name,
-          activity: routine.activity,
-          totalDurationSec: elapsedTotal + 1,
-          intervalCount: currentQueue.length
-        }).catch((err) => console.error('Failed to save session:', err));
-
-        playComplete();
-        clearTimeout(flashTimerRef.current);
-        setFlash({ color: 'var(--primary)', label: '🏆 ROUTINE COMPLETE!' });
-        flashTimerRef.current = setTimeout(() => setFlash(null), 2500);
-        return;
+          if (iv.inSection) {
+            const secLabel = iv.sectionBreadcrumbText || iv.sectionName;
+            showFlash(resolved.color, `⚡ ${secLabel.toUpperCase()}: ${resolved.label.toUpperCase()}`);
+          } else {
+            showFlash(resolved.color, `${resolved.label.toUpperCase()}`);
+          }
+        } else if (ev.type === 'complete') {
+          playComplete(effectiveSoundVol);
+          vibrateSafe([150, 80, 150, 80, 250]);
+          releaseWakeLock();
+          clearMediaSession();
+          trackProductEvent(ANALYTICS_EVENTS.ROUTINE_COMPLETED, {
+            category: routine?.category || routine?.activity || 'custom',
+            difficulty: routine?.difficulty || 'intermediate',
+            durationSec: Math.round(nextState.elapsedTotalMs / 1000)
+          });
+          adsService.recordCompletedWorkoutTransition();
+          if (effectiveVoiceVol > 0) {
+            const msg = config?.language === 'es' ? 'Entrenamiento completado' : 'Workout complete';
+            speakText(msg, { language: config?.language || 'en', volume: effectiveVoiceVol });
+          }
+          sendBackgroundNotification(
+            routine?.name || 'JSCTrainer',
+            t('Playback.Complete')
+          );
+          showFlash('var(--primary)', `🏆 ${t('Playback.Complete')}`);
+          saveCompletedSession(nextState, 'completed');
+        }
       }
+    },
+    [
+      effectiveSoundVol,
+      effectiveVoiceVol,
+      config?.voiceTimeRemaining,
+      config?.language,
+      resolveType,
+      announceInterval,
+      routine?.name,
+      showFlash,
+      vibrateSafe,
+      saveCompletedSession,
+      t
+    ]
+  );
 
-      // Move to next interval
-      const prevInterval = currentQueue[currentIdxRef.current];
-      const nextInterval = currentQueue[nextIdx];
-      setCurrentIdx(nextIdx);
-      currentIdxRef.current = nextIdx;
-      const nextDur = intervalToSeconds(nextInterval);
-      setRemaining(nextDur);
-      remainingRef.current = nextDur;
+  // High-precision reconciliation tick (100ms UI poll + visibilitychange reconciliation)
+  const reconcileClock = useCallback(() => {
+    const cur = timerStateRef.current;
+    if (cur.status !== TIMER_STATUS.RUNNING && cur.status !== TIMER_STATUS.PREP) return;
 
-      playIntervalChange();
-      const resolved = resolveType(nextInterval.type);
+    const preWarn = Number(config?.preChangeWarningSec ?? 3);
+    const { state: next, events } = advanceTimerState(cur, Date.now(), preWarn);
 
-      // If transitioning to a new section, highlight section
-      if (nextInterval.inSection && (!prevInterval?.inSection || prevInterval?.sectionId !== nextInterval.sectionId)) {
-        const secLabel = nextInterval.sectionBreadcrumbText || nextInterval.sectionName;
-        showFlash(resolved.color, `⚡ ${secLabel.toUpperCase()}: ${resolved.label.toUpperCase()}`);
-      } else {
-        showFlash(resolved.color, `NEXT: ${resolved.label.toUpperCase()}`);
+    // Optional remaining-time speech halfway or at 10s
+    if (
+      next.status === TIMER_STATUS.RUNNING &&
+      config?.voiceTimeRemaining &&
+      effectiveVoiceVol > 0 &&
+      next.intervalDurationMs >= 20000
+    ) {
+      const remSec = Math.ceil(next.intervalRemainingMs / 1000);
+      const marker = `${next.currentIdx}_${remSec}`;
+      if (remSec === 10 && lastSpokenHalfwayRef.current !== marker) {
+        lastSpokenHalfwayRef.current = marker;
+        const phrase = config?.language === 'es' ? '10 segundos' : '10 seconds left';
+        speakText(phrase, { language: config?.language || 'en', volume: effectiveVoiceVol });
       }
-    } else {
-      setRemaining(newRemaining);
-      remainingRef.current = newRemaining;
     }
-  }, [routine, showFlash, elapsedTotal]);
 
-  const startTimer = useCallback(() => {
-    clearInterval(timerRef.current);
-    timerRef.current = setInterval(tick, 1000);
-  }, [tick]);
+    timerStateRef.current = next;
+    setTimerState(next);
+    if (events.length > 0) {
+      processEvents(events, next);
+    }
+  }, [config?.preChangeWarningSec, config?.voiceTimeRemaining, config?.language, effectiveVoiceVol, processEvents]);
+
+  useEffect(() => {
+    const active = timerState.status === TIMER_STATUS.RUNNING || timerState.status === TIMER_STATUS.PREP;
+    if (!active) {
+      clearInterval(tickerRef.current);
+      return;
+    }
+
+    tickerRef.current = setInterval(reconcileClock, 100);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') {
+        reconcileClock();
+        if (config?.keepAwake !== false) requestWakeLock();
+      }
+    };
+    const onFocus = () => reconcileClock();
+
+    document.addEventListener('visibilitychange', onVis);
+    window.addEventListener('focus', onFocus);
+
+    return () => {
+      clearInterval(tickerRef.current);
+      document.removeEventListener('visibilitychange', onVis);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [timerState.status, reconcileClock, config?.keepAwake]);
 
   // Controls
   const handleStart = () => {
     if (!queue.length) return;
-    setStatus(STATUS.RUNNING);
-    statusRef.current = STATUS.RUNNING;
+    requestNotificationPermission();
+    requestNativeNotificationPermission();
+    if (config?.keepAwake !== false) requestWakeLock();
+    setStartedAtIso(new Date().toISOString());
+    setSavedSessionId(null);
+    setSessionNotes('');
+    setNotesSaved(false);
+
+    const next = startTimerState(timerStateRef.current, Date.now());
+    timerStateRef.current = next;
+    setTimerState(next);
+
     const firstIv = queue[0];
-    playIntervalChange();
-    const resolved = resolveType(firstIv.type);
-    if (firstIv.inSection) {
-      const secLabel = firstIv.sectionBreadcrumbText || firstIv.sectionName;
-      showFlash(resolved.color, `⚡ ${secLabel.toUpperCase()}: ${resolved.label.toUpperCase()}`);
+    trackProductEvent(ANALYTICS_EVENTS.ROUTINE_STARTED, {
+      category: routine?.category || routine?.activity || 'custom',
+      difficulty: routine?.difficulty || 'intermediate',
+      intervalCount: queue.length
+    });
+    startNativeWorkoutService({
+      routineName: routine?.name || 'JSCTrainer',
+      exerciseName: firstIv?.description || resolveType(firstIv?.type).label,
+      remainingText: formatTimeMMSS(intervalToSeconds(firstIv)),
+      isPaused: false
+    });
+
+    if (next.status === TIMER_STATUS.RUNNING) {
+      const firstIv = queue[0];
+      const resolved = resolveType(firstIv.type, firstIv.customColor);
+      announceInterval(firstIv, queue[1] || null);
+      showFlash(resolved.color, firstIv.inSection ? `⚡ ${firstIv.sectionBreadcrumbText}: ${resolved.label}` : resolved.label);
     } else {
-      showFlash(resolved.color, `GO: ${resolved.label.toUpperCase()}`);
+      playCountdownTick(effectiveSoundVol, false);
+      showFlash('var(--primary)', t('Playback.GetReady') || 'GET READY');
     }
-    startTimer();
   };
 
-  const handlePause = () => {
-    setStatus(STATUS.PAUSED);
-    statusRef.current = STATUS.PAUSED;
-    clearInterval(timerRef.current);
+  const handlePause = useCallback(() => {
+    const next = pauseTimerState(timerStateRef.current, Date.now());
+    timerStateRef.current = next;
+    setTimerState(next);
+    stopSpeaking();
+    releaseWakeLock();
+  }, []);
+
+  const handleResume = useCallback(() => {
+    if (config?.keepAwake !== false) requestWakeLock();
+    const next = resumeTimerState(timerStateRef.current, Date.now());
+    timerStateRef.current = next;
+    setTimerState(next);
+  }, [config?.keepAwake]);
+
+  const handleRestartInterval = () => {
+    const next = restartCurrentInterval(timerStateRef.current, Date.now());
+    timerStateRef.current = next;
+    setTimerState(next);
   };
 
-  const handleResume = () => {
-    setStatus(STATUS.RUNNING);
-    statusRef.current = STATUS.RUNNING;
-    startTimer();
-  };
+  const handleSkipInterval = useCallback(() => {
+    trackProductEvent(ANALYTICS_EVENTS.INTERVAL_SKIPPED, {});
+    const cur = timerStateRef.current;
+    const next = jumpToInterval(cur, cur.currentIdx + 1, Date.now(), { markSkipped: true });
+    timerStateRef.current = next;
+    setTimerState(next);
+    if (next.status === TIMER_STATUS.DONE) {
+      playComplete(effectiveSoundVol);
+      releaseWakeLock();
+      clearMediaSession();
+      saveCompletedSession(next, 'completed');
+    } else {
+      const iv = next.queue[next.currentIdx];
+      announceInterval(iv, next.queue[next.currentIdx + 1] || null);
+    }
+  }, [announceInterval, effectiveSoundVol, saveCompletedSession]);
 
-  const handleStop = () => {
-    clearInterval(timerRef.current);
+  const handlePrevInterval = useCallback(() => {
+    const cur = timerStateRef.current;
+    const next = jumpToInterval(cur, Math.max(0, cur.currentIdx - 1), Date.now(), { markSkipped: false });
+    timerStateRef.current = next;
+    setTimerState(next);
+    const iv = next.queue[next.currentIdx];
+    announceInterval(iv, next.queue[next.currentIdx + 1] || null);
+  }, [announceInterval]);
+
+  const resetToIdle = () => {
+    clearInterval(tickerRef.current);
     clearTimeout(flashTimerRef.current);
+    stopSpeaking();
+    releaseWakeLock();
+    clearMediaSession();
+    stopNativeWorkoutService();
     setFlash(null);
-    setStatus(STATUS.IDLE);
-    statusRef.current = STATUS.IDLE;
-    setCurrentIdx(0);
-    currentIdxRef.current = 0;
-    setElapsedTotal(0);
-    if (queue.length) {
-      const d = intervalToSeconds(queue[0]);
-      setRemaining(d);
-      remainingRef.current = d;
+    setShowEndConfirm(false);
+    setIsLocked(false);
+    const prepSec = Number(config?.prepTimeSec ?? 0);
+    const fresh = createTimerState(queue, { prepSec });
+    timerStateRef.current = fresh;
+    setTimerState(fresh);
+  };
+
+  const handleRequestFinish = () => {
+    if (config?.confirmOnFinish !== false) {
+      if (timerStateRef.current.status === TIMER_STATUS.RUNNING || timerStateRef.current.status === TIMER_STATUS.PREP) {
+        handlePause();
+      }
+      setShowEndConfirm(true);
+    } else {
+      resetToIdle();
     }
   };
 
-  const handleRestart = () => {
-    handleStop();
+  const handleSavePartialAndExit = () => {
+    trackProductEvent(ANALYTICS_EVENTS.ROUTINE_ABANDONED, {
+      durationSec: Math.round(timerStateRef.current.elapsedTotalMs / 1000)
+    });
+    saveCompletedSession(timerStateRef.current, 'partial', sessionNotes);
+    setShowEndConfirm(false);
+    const doneState = { ...timerStateRef.current, status: TIMER_STATUS.DONE };
+    timerStateRef.current = doneState;
+    setTimerState(doneState);
+  };
+
+  const handleRestartRoutine = () => {
+    resetToIdle();
     setTimeout(() => handleStart(), 50);
   };
 
-  // Keyboard shortcut for lightbox
+  const handleSaveNotes = async () => {
+    if (!savedSessionId) return;
+    try {
+      await updateSession(savedSessionId, { notes: sessionNotes });
+      setNotesSaved(true);
+    } catch {
+      // ignore
+    }
+  };
+
+  // MediaSession + Android ForegroundService synchronization
+  useEffect(() => {
+    const curIv = queue[timerState.currentIdx];
+    if (!curIv || timerState.status === TIMER_STATUS.IDLE || timerState.status === TIMER_STATUS.DONE) {
+      clearMediaSession();
+      stopNativeWorkoutService();
+      return;
+    }
+    const resolved = resolveType(curIv.type, curIv.customColor);
+    const isPlaying = timerState.status === TIMER_STATUS.RUNNING || timerState.status === TIMER_STATUS.PREP;
+    const remDisplay = formatTimeMMSS(
+      timerState.status === TIMER_STATUS.PREP
+        ? Math.ceil(timerState.prepRemainingMs / 1000)
+        : Math.ceil(timerState.intervalRemainingMs / 1000)
+    );
+    updateMediaSession({
+      title: curIv.description || resolved.label,
+      artist: `${routine?.name || 'JSCTrainer'} · ${resolved.label}`,
+      album: curIv.sectionBreadcrumbText || 'JSCTrainer',
+      isPlaying,
+      onPlay: handleResume,
+      onPause: handlePause,
+      onNext: handleSkipInterval,
+      onPrev: handlePrevInterval
+    });
+    updateNativeWorkoutService({
+      routineName: routine?.name || 'JSCTrainer',
+      exerciseName: curIv.description || resolved.label,
+      remainingText: remDisplay,
+      isPaused: !isPlaying
+    });
+  }, [timerState.status, timerState.currentIdx, Math.ceil(timerState.intervalRemainingMs / 1000), queue, routine?.name, resolveType, handleResume, handlePause, handleSkipInterval, handlePrevInterval]);
+
+  useEffect(() => {
+    let cleanup = () => {};
+    addNativeWorkoutActionListener((action) => {
+      if (action === 'toggle_pause') {
+        if (timerStateRef.current.status === TIMER_STATUS.PAUSED) handleResume();
+        else handlePause();
+      } else if (action === 'next') {
+        handleSkipInterval();
+      }
+    }).then((fn) => {
+      cleanup = fn;
+    });
+    return () => cleanup();
+  }, [handleResume, handlePause, handleSkipInterval]);
+
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && activeLightboxImg) {
-        setActiveLightboxImg(null);
-      }
+      if (e.key === 'Escape' && activeLightboxImg) setActiveLightboxImg(null);
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [activeLightboxImg]);
-
-  // Cleanup
-  useEffect(() => () => {
-    clearInterval(timerRef.current);
-    clearTimeout(flashTimerRef.current);
-  }, []);
 
   if (loading) {
     return (
@@ -218,58 +526,121 @@ export default function Playback() {
 
   if (!routine || queue.length === 0) return null;
 
-  const current = queue[currentIdx];
-  const currentDuration = current ? intervalToSeconds(current) : 1;
-  const currentResolved = current ? resolveType(current.type) : { label: '—', color: 'var(--text-2)' };
+  const isPrep = timerState.status === TIMER_STATUS.PREP;
+  const current = queue[timerState.currentIdx];
+  const nextIv = queue[timerState.currentIdx + 1] || null;
+  const currentDurationSec = current ? intervalToSeconds(current) : 1;
+  const remainingSec = isPrep
+    ? Math.ceil(timerState.prepRemainingMs / 1000)
+    : Math.ceil(timerState.intervalRemainingMs / 1000);
+
+  const currentResolved = current ? resolveType(current.type, current.customColor) : { label: '—', color: 'var(--text-2)', icon: '' };
+  const nextResolved = nextIv ? resolveType(nextIv.type, nextIv.customColor) : null;
   const currentImages = Array.isArray(current?.images) ? current.images : [];
 
-  // Total Routine Duration
   const totalRoutineSec = queue.reduce((s, iv) => s + intervalToSeconds(iv), 0);
-
-  // Overall Progress
-  const elapsedPriorIntervals = queue.slice(0, currentIdx).reduce((s, iv) => s + intervalToSeconds(iv), 0);
-  const overallElapsedSec = elapsedPriorIntervals + (currentDuration - remaining);
+  const elapsedPriorSec = queue.slice(0, timerState.currentIdx).reduce((s, iv) => s + intervalToSeconds(iv), 0);
+  const currentIntervalElapsedSec = isPrep ? 0 : Math.max(0, currentDurationSec - timerState.intervalRemainingMs / 1000);
+  const overallElapsedSec = elapsedPriorSec + currentIntervalElapsedSec;
+  const totalRemainingSec = Math.max(0, Math.ceil(totalRoutineSec - overallElapsedSec));
   const overallPct = totalRoutineSec > 0 ? Math.min(100, Math.round((overallElapsedSec / totalRoutineSec) * 100)) : 0;
+  const intervalPct = isPrep
+    ? Math.min(100, Math.round(((timerState.prepTotalMs - timerState.prepRemainingMs) / Math.max(1, timerState.prepTotalMs)) * 100))
+    : currentDurationSec > 0
+    ? Math.min(100, Math.round((currentIntervalElapsedSec / currentDurationSec) * 100))
+    : 0;
 
-  // Interval Progress
-  const intervalPct = currentDuration > 0 ? Math.round(((currentDuration - remaining) / currentDuration) * 100) : 0;
-
-  // Section Calculations (if current is in a section)
   let sectionElapsedSec = 0;
   let sectionTotalSec = 0;
   let sectionPct = 0;
   if (current?.inSection && current.sectionId) {
     const sectionIntervals = queue.filter((iv) => iv.sectionId === current.sectionId);
     sectionTotalSec = sectionIntervals.reduce((s, iv) => s + intervalToSeconds(iv), 0);
-    const priorSectionIntervals = queue
-      .slice(0, currentIdx)
-      .filter((iv) => iv.sectionId === current.sectionId);
-    const priorSecElapsed = priorSectionIntervals.reduce((s, iv) => s + intervalToSeconds(iv), 0);
-    sectionElapsedSec = priorSecElapsed + (currentDuration - remaining);
+    const priorSecElapsed = queue
+      .slice(0, timerState.currentIdx)
+      .filter((iv) => iv.sectionId === current.sectionId)
+      .reduce((s, iv) => s + intervalToSeconds(iv), 0);
+    sectionElapsedSec = priorSecElapsed + currentIntervalElapsedSec;
     sectionPct = sectionTotalSec > 0 ? Math.min(100, Math.round((sectionElapsedSec / sectionTotalSec) * 100)) : 0;
   }
 
-  // DONE state
-  if (status === STATUS.DONE) {
+  const timerFontSize =
+    config?.timerSize === 'xlarge' ? 'clamp(4rem, 12vw, 7rem)' : config?.timerSize === 'standard' ? 'clamp(2.8rem, 7vw, 4.2rem)' : undefined;
+
+  const uniqueBlocksTotal = new Set(queue.filter((iv) => iv.baseSectionId).map((iv) => iv.baseSectionId)).size;
+
+  // DONE Screen
+  if (timerState.status === TIMER_STATUS.DONE) {
+    const realElapsedSec = Math.max(1, Math.round(timerState.elapsedTotalMs / 1000));
     return (
       <div className="playback-container">
-        <div className="complete-card">
+        <div className="complete-card" style={{ maxWidth: 560, width: '100%' }}>
           <div className="complete-emoji">🏆</div>
           <h2 className="complete-title">{t('Playback.Complete')}</h2>
           <p className="complete-sub">
-            You finished <strong>{routine.name}</strong> in {formatTimeMMSS(elapsedTotal)}.
+            <strong>{routine.name}</strong> · {completedAtIso ? new Date(completedAtIso).toLocaleString() : new Date().toLocaleString()}
           </p>
-          <p className="complete-sub" style={{ fontSize: '1.8rem', marginBottom: 12 }}>
-            🎉 {t('Playback.GreatJob')} 🎉
-          </p>
+
+          <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)', gap: 12, margin: '18px 0' }}>
+            <div className="stat-card" style={{ padding: 14 }}>
+              <div className="stat-value" style={{ fontSize: '1.5rem' }}>{formatTimeMMSS(realElapsedSec)}</div>
+              <div className="stat-label">{t('Playback.Elapsed')}</div>
+            </div>
+            <div className="stat-card" style={{ padding: 14 }}>
+              <div className="stat-value" style={{ fontSize: '1.5rem' }}>{queue.length - timerState.skippedCount}/{queue.length}</div>
+              <div className="stat-label">{t('Tracking.Intervals')}</div>
+            </div>
+            <div className="stat-card" style={{ padding: 14 }}>
+              <div className="stat-value" style={{ fontSize: '1.5rem' }}>{uniqueBlocksTotal}</div>
+              <div className="stat-label">{t('CreateEdit.SummarySections')}</div>
+            </div>
+            <div className="stat-card" style={{ padding: 14 }}>
+              <div className="stat-value" style={{ fontSize: '1.5rem' }}>{timerState.skippedCount}</div>
+              <div className="stat-label">{t('Playback.Skipped') || 'Skipped'}</div>
+            </div>
+          </div>
+
+          <div className="form-group" style={{ textAlign: 'left', marginBottom: 16 }}>
+            <label className="form-label" htmlFor="session-notes">{t('Playback.SessionNotes') || 'Session Notes (Optional)'}</label>
+            <div style={{ display: 'flex', gap: 8 }}>
+              <input
+                id="session-notes"
+                type="text"
+                className="form-input"
+                value={sessionNotes}
+                onChange={(e) => { setSessionNotes(e.target.value); setNotesSaved(false); }}
+                placeholder={t('Playback.SessionNotesPlaceholder') || 'How did this workout feel?'}
+              />
+              {savedSessionId && (
+                <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveNotes}>
+                  {notesSaved ? '✓' : (t('CreateEdit.SaveRoutine') || 'Save')}
+                </button>
+              )}
+            </div>
+          </div>
+
           <div className="complete-actions">
-            <button type="button" className="btn btn-primary btn-lg" onClick={handleRestart}>
-              🔁 Do it Again
+            <button type="button" className="btn btn-primary btn-lg" onClick={handleRestartRoutine}>
+              🔁 {t('Playback.Repeat') || 'Do it Again'}
             </button>
-            <Link to="/play-today" className="btn btn-ghost btn-lg">
+            <Link
+              to="/play-today"
+              className="btn btn-ghost btn-lg"
+              onClick={() => {
+                adsService.syncRouteAndWorkoutState('/play-today', false);
+                adsService.maybeShowPostWorkoutInterstitial();
+              }}
+            >
               {t('Playback.BackToMenu')}
             </Link>
-            <Link to="/" className="btn btn-ghost btn-lg">
+            <Link
+              to="/"
+              className="btn btn-ghost btn-lg"
+              onClick={() => {
+                adsService.syncRouteAndWorkoutState('/', false);
+                adsService.maybeShowPostWorkoutInterstitial();
+              }}
+            >
               {t('Nav.Home')}
             </Link>
           </div>
@@ -280,7 +651,6 @@ export default function Playback() {
 
   return (
     <div className="playback-container">
-      {/* Visual flash overlay */}
       {flash && (
         <div className="flash-overlay" style={{ background: `${flash.color}30` }}>
           <div className="flash-content">
@@ -289,185 +659,298 @@ export default function Playback() {
         </div>
       )}
 
-      {/* Lightbox Modal for enlarged image viewing */}
       {activeLightboxImg && (
         <div className="lightbox-overlay" onClick={() => setActiveLightboxImg(null)}>
           <div className="lightbox-content" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="lightbox-close"
-              onClick={() => setActiveLightboxImg(null)}
-              title="Close (Esc)"
-            >
-              ✕
-            </button>
-            <img
-              src={activeLightboxImg.dataUrl}
-              alt={activeLightboxImg.name || 'Enlarged exercise preview'}
-              className="lightbox-image"
-            />
-            {activeLightboxImg.name && (
-              <div className="lightbox-caption">{activeLightboxImg.name}</div>
-            )}
+            <button type="button" className="lightbox-close" onClick={() => setActiveLightboxImg(null)}>✕</button>
+            <img src={activeLightboxImg.dataUrl} alt={activeLightboxImg.name || 'Preview'} className="lightbox-image" />
+            {activeLightboxImg.name && <div className="lightbox-caption">{activeLightboxImg.name}</div>}
           </div>
         </div>
       )}
 
-      <div className="playback-card dynamic" style={{ '--interval-color': currentResolved.color }}>
-        <div className="playback-routine-name">{routine.name}</div>
-        {routine.description && (
-          <div style={{ fontSize: '.85rem', color: 'var(--text-3)', marginBottom: '16px', lineHeight: 1.4 }}>
-            {routine.description}
+      {/* Confirm Stop / Save Partial Modal */}
+      {showEndConfirm && (
+        <div className="modal-overlay" onClick={() => setShowEndConfirm(false)}>
+          <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">{t('Playback.EndConfirmTitle') || 'Finish Workout?'}</h3>
+              <button type="button" className="modal-close" onClick={() => setShowEndConfirm(false)}>✕</button>
+            </div>
+            <div className="modal-body">
+              <p className="confirm-text">
+                {t('Playback.EndConfirmBody') || 'Do you want to save your progress as a partial session or discard it?'}
+              </p>
+            </div>
+            <div className="modal-footer" style={{ flexWrap: 'wrap', gap: 8 }}>
+              <button type="button" className="btn btn-ghost" onClick={() => { setShowEndConfirm(false); handleResume(); }}>
+                {t('Playback.KeepTraining') || 'Keep Training'}
+              </button>
+              <button type="button" className="btn btn-danger" onClick={resetToIdle}>
+                {t('Playback.DiscardSession') || 'Discard'}
+              </button>
+              <button type="button" className="btn btn-primary" onClick={handleSavePartialAndExit}>
+                💾 {t('Playback.SavePartial') || 'Save Partial'}
+              </button>
+            </div>
           </div>
-        )}
+        </div>
+      )}
 
-        {/* Multi-Level Section Breadcrumbs Banner */}
-        {current?.inSection && (
-          <div className="playback-section-banner">
-            <span className="playback-section-tag">
-              📁 {current.sectionBreadcrumbText || current.sectionName}
+      <div className="playback-card dynamic playback-landscape-grid" style={{ '--interval-color': currentResolved.color }}>
+        <div className="playback-primary-pane">
+          {/* Top toolbar: Mute, Volume, Lock */}
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
+            <div className="playback-routine-name" style={{ marginBottom: 0 }}>{routine.name}</div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-xs"
+                onClick={() => setMuted((m) => !m)}
+                title={muted ? (t('Playback.Unmute') || 'Unmute') : (t('Playback.Mute') || 'Mute')}
+              >
+                {muted ? '🔇' : '🔊'}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={muted ? 0 : volume}
+                onChange={(e) => { setMuted(false); setVolume(Number(e.target.value)); }}
+                style={{ width: 70, accentColor: 'var(--primary)' }}
+                aria-label="Volume"
+              />
+              <button
+                type="button"
+                className={`btn btn-xs ${isLocked ? 'btn-primary' : 'btn-ghost'}`}
+                onClick={() => setIsLocked((l) => !l)}
+                title={t('Playback.LockControls') || 'Lock screen controls'}
+              >
+                {isLocked ? `🔒 ${t('Playback.Unlock') || 'Unlock'}` : '🔓'}
+              </button>
+            </div>
+          </div>
+
+          {/* Section Breadcrumb & Round Indicator */}
+          {current?.inSection && (
+            <div className="playback-section-banner">
+              <span className="playback-section-tag">📁 {current.sectionBreadcrumbText || current.sectionName}</span>
+              {current.roundTotal > 1 && (
+                <span className="playback-section-step">
+                  🔁 {t('Section.Repetitions') || 'Round'} {current.roundIndex}/{current.roundTotal}
+                </span>
+              )}
+              {current.sectionIntervalIndex != null && current.sectionIntervalTotal != null && (
+                <span className="playback-section-step">({current.sectionIntervalIndex + 1}/{current.sectionIntervalTotal})</span>
+              )}
+              <span className="playback-section-sub">
+                · {formatTimeMMSS(Math.max(0, Math.ceil(sectionTotalSec - sectionElapsedSec)))} {t('Playback.SectionRemaining')}
+              </span>
+            </div>
+          )}
+
+          <div className="playback-type-badge" style={{ display: 'flex', justifyContent: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <span
+              className="type-badge dynamic"
+              style={{
+                '--interval-color': isPrep ? '#fbbf24' : currentResolved.color,
+                '--interval-color-alpha': isPrep ? '#fbbf2426' : `${currentResolved.color}26`,
+                fontSize: '.95rem',
+                padding: '5px 16px'
+              }}
+            >
+              {isPrep ? `⏳ ${t('Playback.GetReady') || 'Prepare'}` : `${currentResolved.icon ? currentResolved.icon + ' ' : ''}${currentResolved.label}`}
             </span>
-            {current.sectionIntervalIndex != null && current.sectionIntervalTotal != null && (
-              <span className="playback-section-step">
-                ({current.sectionIntervalIndex + 1}/{current.sectionIntervalTotal})
+            {current?.repeatTarget && !isPrep && (
+              <span className="type-badge" style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', color: 'var(--text)' }}>
+                🎯 {current.repeatTarget}
               </span>
             )}
-            <span className="playback-section-sub">
-              · {formatTimeMMSS(Math.max(0, sectionTotalSec - sectionElapsedSec))} {t('Playback.SectionRemaining')}
-            </span>
           </div>
-        )}
 
-        <div className="playback-type-badge">
-          <span
-            className="type-badge dynamic"
+          <div className="playback-desc" style={{ marginBottom: current?.notes ? 6 : 20 }}>
+            {current?.description || '—'}
+          </div>
+          {current?.notes && (
+            <div style={{ fontSize: '.88rem', color: 'var(--text-2)', marginBottom: 16 }}>
+              📝 {current.notes}
+            </div>
+          )}
+
+          {currentImages.length > 0 && (
+            <div className="playback-media-container">
+              {currentImages.length === 1 ? (
+                <div className="playback-hero-image-wrap" onClick={() => setActiveLightboxImg(currentImages[0])}>
+                  <img src={currentImages[0].dataUrl} alt={currentImages[0].name || 'Exercise'} className="playback-hero-img" />
+                  <span className="playback-zoom-indicator">🔍 {t('Hint.ZoomImage')}</span>
+                </div>
+              ) : (
+                <div className={`playback-image-grid count-${currentImages.length}`}>
+                  {currentImages.map((img, idx) => (
+                    <div key={img.id || idx} className="playback-grid-thumb-card" onClick={() => setActiveLightboxImg(img)}>
+                      <img src={img.dataUrl} alt={img.name || `Photo ${idx + 1}`} className="playback-grid-thumb-img" />
+                      <span className="playback-grid-zoom-icon">🔍</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div
+            className="playback-timer dynamic"
             style={{
-              '--interval-color': currentResolved.color,
-              '--interval-color-alpha': `${currentResolved.color}26`,
-              fontSize: '.9rem',
-              padding: '5px 16px'
+              '--interval-color': isPrep ? '#fbbf24' : currentResolved.color,
+              fontSize: timerFontSize
             }}
           >
-            {currentResolved.label}
-          </span>
-        </div>
-
-        <div className="playback-desc">{current?.description || '—'}</div>
-
-        {/* Interactive Interval Images Grid (1 to 5 images) */}
-        {currentImages.length > 0 && (
-          <div className="playback-media-container">
-            {currentImages.length === 1 ? (
-              <div
-                className="playback-hero-image-wrap"
-                onClick={() => setActiveLightboxImg(currentImages[0])}
-                title="Click to view full size"
-              >
-                <img
-                  src={currentImages[0].dataUrl}
-                  alt={currentImages[0].name || 'Exercise preview'}
-                  className="playback-hero-img"
-                />
-                <span className="playback-zoom-indicator">🔍 Click to zoom</span>
-              </div>
-            ) : (
-              <div className={`playback-image-grid count-${currentImages.length}`}>
-                {currentImages.map((img, idx) => (
-                  <div
-                    key={img.id || idx}
-                    className="playback-grid-thumb-card"
-                    onClick={() => setActiveLightboxImg(img)}
-                    title="Click to view full size"
-                  >
-                    <img src={img.dataUrl} alt={img.name || `Photo ${idx + 1}`} className="playback-grid-thumb-img" />
-                    <span className="playback-grid-zoom-icon">🔍</span>
-                  </div>
-                ))}
-              </div>
-            )}
+            {formatTimeMMSS(remainingSec)}
           </div>
-        )}
-
-        <div className="playback-timer dynamic" style={{ '--interval-color': currentResolved.color }}>
-          {formatTimeMMSS(remaining)}
-        </div>
-        <div className="playback-timer-label">
-          {status === STATUS.PAUSED ? t('Playback.Pause') : status === STATUS.IDLE ? t('Playback.Ready') : 'Remaining'}
-        </div>
-
-        {/* Interval progress */}
-        <div className="progress-section">
-          <div className="progress-label">
-            <span>{t('Playback.CurrentInterval')}</span>
-            <span>{intervalPct}%</span>
-          </div>
-          <div className="progress-track">
-            <div
-              className="progress-fill dynamic"
-              style={{ width: `${intervalPct}%`, '--interval-color': currentResolved.color }}
-            />
+          <div className="playback-timer-label">
+            {isPrep
+              ? t('Playback.GetReady') || 'GET READY'
+              : timerState.status === TIMER_STATUS.PAUSED
+              ? t('Playback.Pause')
+              : timerState.status === TIMER_STATUS.IDLE
+              ? t('Playback.Ready')
+              : t('Playback.Remaining') || 'Remaining'}
           </div>
         </div>
 
-        {/* Section progress (if within section) */}
-        {current?.inSection && (
+        <div className="playback-secondary-pane">
+          {/* Progress bars */}
           <div className="progress-section">
             <div className="progress-label">
-              <span>{t('Playback.SectionProgress')} ({current.sectionName})</span>
-              <span>{sectionPct}%</span>
+              <span>{t('Playback.CurrentInterval')}</span>
+              <span>{intervalPct}%</span>
             </div>
             <div className="progress-track">
-              <div
-                className="progress-fill section-fill"
-                style={{ width: `${sectionPct}%` }}
-              />
+              <div className="progress-fill dynamic" style={{ width: `${intervalPct}%`, '--interval-color': currentResolved.color }} />
             </div>
           </div>
-        )}
 
-        {/* Overall progress */}
-        <div className="progress-section">
-          <div className="progress-label">
-            <span>
-              {t('Playback.Overall')} ({currentIdx + 1}/{queue.length})
-            </span>
-            <span>{overallPct}%</span>
+          {current?.inSection && (
+            <div className="progress-section">
+              <div className="progress-label">
+                <span>{t('Playback.SectionProgress')} ({current.sectionName})</span>
+                <span>{sectionPct}%</span>
+              </div>
+              <div className="progress-track">
+                <div className="progress-fill section-fill" style={{ width: `${sectionPct}%` }} />
+              </div>
+            </div>
+          )}
+
+          <div className="progress-section">
+            <div className="progress-label">
+              <span>{t('Playback.Overall')} ({timerState.currentIdx + 1}/{queue.length})</span>
+              <span>{overallPct}%</span>
+            </div>
+            <div className="progress-track">
+              <div className="progress-fill overall" style={{ width: `${overallPct}%` }} />
+            </div>
           </div>
-          <div className="progress-track">
-            <div className="progress-fill overall" style={{ width: `${overallPct}%` }} />
+
+          <div className="playback-info">
+            {t('Playback.RemainingTotal') || 'Left'}: {formatDuration(totalRemainingSec)} · {t('Playback.Elapsed')}: {formatTimeMMSS(Math.round(overallElapsedSec))} · {t('Playback.Total')}: {formatDuration(totalRoutineSec)}
           </div>
-        </div>
 
-        <div className="playback-info">
-          {t('Playback.Total')}: {formatDuration(totalRoutineSec)} · {t('Playback.Elapsed')}: {formatTimeMMSS(elapsedTotal)}
-        </div>
+          {/* Next Interval Preview */}
+          {nextIv && nextResolved && (
+            <div
+              style={{
+                background: 'var(--surface-2)',
+                border: '1px solid var(--border)',
+                borderRadius: 'var(--radius-sm)',
+                padding: '10px 14px',
+                marginBottom: 18,
+                textAlign: 'left',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10
+              }}
+            >
+              <div>
+                <div style={{ fontSize: '.72rem', textTransform: 'uppercase', color: 'var(--text-3)', letterSpacing: '.06em' }}>
+                  {t('Playback.NextUp') || 'Next Up'}
+                </div>
+                <div style={{ fontWeight: 700, fontSize: '.92rem', color: 'var(--text)' }}>
+                  {nextIv.description || nextResolved.label}
+                </div>
+              </div>
+              <span
+                className="type-badge"
+                style={{
+                  backgroundColor: `${nextResolved.color}26`,
+                  color: nextResolved.color,
+                  border: `1px solid ${nextResolved.color}55`
+                }}
+              >
+                {nextResolved.label} · {formatTimeMMSS(intervalToSeconds(nextIv))}
+              </span>
+            </div>
+          )}
 
-        <div className="playback-controls">
-          {status === STATUS.IDLE && (
-            <button type="button" className="btn btn-glow btn-lg" onClick={handleStart}>
-              ▶ {t('Playback.Start')}
-            </button>
+          {/* Main Controls */}
+          <div className="playback-controls" style={{ opacity: isLocked ? 0.45 : 1, pointerEvents: isLocked ? 'none' : 'auto' }}>
+            {timerState.status === TIMER_STATUS.IDLE && (
+              <button type="button" className="btn btn-glow btn-lg" onClick={handleStart}>
+                ▶ {t('Playback.Start')}
+              </button>
+            )}
+
+            {(timerState.status === TIMER_STATUS.RUNNING || timerState.status === TIMER_STATUS.PREP) && (
+              <>
+                <button type="button" className="btn btn-ghost" onClick={handlePrevInterval} disabled={timerState.currentIdx === 0} title={t('Playback.PrevInterval') || 'Previous'}>
+                  ⏮
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={handleRestartInterval} title={t('Playback.RestartInterval') || 'Restart Interval'}>
+                  ↺
+                </button>
+                <button type="button" className="btn btn-ghost btn-lg" onClick={handlePause}>
+                  ⏸ {t('Playback.Pause')}
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={handleSkipInterval} title={t('Playback.SkipInterval') || 'Skip'}>
+                  ⏭
+                </button>
+                <button type="button" className="btn btn-danger" onClick={handleRequestFinish}>
+                  ⏹ {t('Playback.Finish') || 'Finish'}
+                </button>
+              </>
+            )}
+
+            {timerState.status === TIMER_STATUS.PAUSED && (
+              <>
+                <button type="button" className="btn btn-ghost" onClick={handlePrevInterval} disabled={timerState.currentIdx === 0}>
+                  ⏮
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={handleRestartInterval}>
+                  ↺
+                </button>
+                <button type="button" className="btn btn-glow btn-lg" onClick={handleResume}>
+                  ▶ {t('Playback.Resume')}
+                </button>
+                <button type="button" className="btn btn-ghost" onClick={handleSkipInterval}>
+                  ⏭
+                </button>
+                <button type="button" className="btn btn-danger" onClick={handleRequestFinish}>
+                  ⏹ {t('Playback.Finish') || 'Finish'}
+                </button>
+              </>
+            )}
+          </div>
+
+          {isLocked && (
+            <div style={{ marginTop: 10, fontSize: '.8rem', color: 'var(--primary)' }}>
+              🔒 {t('Playback.LockedHint') || 'Controls locked against accidental taps. Tap Unlock above.'}
+            </div>
           )}
-          {status === STATUS.RUNNING && (
-            <>
-              <button type="button" className="btn btn-ghost btn-lg" onClick={handlePause}>
-                ⏸ {t('Playback.Pause')}
-              </button>
-              <button type="button" className="btn btn-danger btn-lg" onClick={handleStop}>
-                ⏹ Stop
-              </button>
-            </>
-          )}
-          {status === STATUS.PAUSED && (
-            <>
-              <button type="button" className="btn btn-glow btn-lg" onClick={handleResume}>
-                ▶ {t('Playback.Resume')}
-              </button>
-              <button type="button" className="btn btn-danger btn-lg" onClick={handleStop}>
-                ⏹ Stop
-              </button>
-            </>
-          )}
+
+          <div style={{ marginTop: 14, fontSize: '.74rem', color: 'var(--text-3)' }}>
+            {t('Playback.BackgroundWebNote') || 'Tip: Keep screen active or use the Android app for uninterrupted background audio.'}
+          </div>
         </div>
       </div>
     </div>

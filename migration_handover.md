@@ -8,15 +8,15 @@ You are resuming a high-priority front-end refactor of the "Routine Trainer" (Wo
 ## 🎯 Project Overview & Architecture
 **Routine Trainer** is a comprehensive, **local-first** workout timer and tracking application. It allows users to create custom routines, configure personalized intervals, and track their statistics entirely on their device.
 
-**Key Architectural Decision (Local-First):**
-The application is designed to contain all business logic within the client. It does **not** connect to a centralized backend server for core functionality. This ensures the app works entirely offline, while still allowing the web version and the mobile app to be published and run separately, sharing the same logic.
+**Key Architectural Decision (Hybrid Client-Server Sync):**
+The application contains core business logic within the client, but now synchronizes data to a backend server (`/api/data` ASP.NET ASHX handler) to ensure cross-device consistency. It uses a dual-sync strategy: attempting to read/write to the server first, falling back to `localStorage` caching for performance and offline capabilities.
 
 - **Frontend Core**: React 18, Vite, Vanilla CSS.
 - **State & Data Management**: Built-in React Context API (`ConfigContext.jsx`) and a local data management layer (`client/src/api.js`) utilizing `localStorage` to persist data on the device.
 - **Mobile Strategy**: The repository contains dual configurations (Capacitor in `client` and a bare Expo project in `mobile`). Both should adhere to the local-first architecture.
 - **Internationalization (i18n)**: Structured JSON files in `client/src/i18n/` (`en.json`, `es.json`) using a custom `t()` function.
 
-*(Note: The `server/` directory containing a Node.js Express API exists in the repository but is considered obsolete or separate from the core local-first client architecture).*
+*(Note: The actual production backend uses ASP.NET `ASHX` handlers located in `client/public/api/`. The `server/` directory containing a Node.js Express API exists as a development reference).*
 
 ---
 
@@ -64,12 +64,11 @@ The app uses **real** Google Identity Services for authentication. There are **n
 - The session **persists automatically** across page reloads and browser restarts.
 - Session is only destroyed when the user explicitly clicks **Logout**, which calls `google.accounts.id.disableAutoSelect()` and clears `rt_auth_user`.
 
-### Per-User Data Isolation
-- All `localStorage` data keys are namespaced by Google account ID (`sub`):
-  - `rt_${googleSub}_routines`
-  - `rt_${googleSub}_config`
-  - `rt_${googleSub}_sessions`
-- This guarantees 100% data separation between different Google accounts on the same device/browser.
+### Per-User Data Isolation & Sync
+- Data is strictly isolated by the Google account ID (`sub`).
+- **Server Sync**: Data is persisted to the server using the `/api/data` endpoint, separated by the user ID.
+- **Local Cache**: LocalStorage keys are namespaced by the user ID (`rt_${googleSub}_routines`, etc.) as a fallback and cache.
+- This guarantees 100% data separation and cross-device sync for the same user.
 
 ---
 
@@ -84,6 +83,8 @@ All the following features have been implemented, built, and deployed to IIS:
 6. **Help Center Page**: Comprehensive, fully internationalized Help & User Guide page (`client/src/pages/Help.jsx`) with search, step-by-step guides, and tips.
 7. **App-Wide Theme System**: 5 visual themes (**Obsidian Dark**, **Cyber Neon**, **Emerald Forest**, **Sunset Glow**, **Clean Light**) managed via `data-theme` CSS custom properties, with live preview and automatic persistence per user.
 8. **Strict Real Google Auth Guard & Per-User Data Isolation**: Full-screen Google Sign-In portal (`LoginPage.jsx`) using real GIS SDK, JWT decoding, persistent sessions, per-user `localStorage` namespacing, and explicit Logout with `disableAutoSelect()`. All pages and resources are 100% blocked without authentication. See **Authentication & Security** section above for full details.
+9. **Cross-Device Sync**: Added ASP.NET ASHX handler for saving and retrieving routines and templates per user, ensuring data updated on one device is reflected on another.
+10. **Sticky Floating Headers/Bars**: Enhanced UX for routine and template editors by making save/action bars sticky.
 
 ---
 
@@ -91,7 +92,7 @@ All the following features have been implemented, built, and deployed to IIS:
 
 | File | Purpose |
 |---|---|
-| `client/src/api.js` | Core business logic and local data persistence layer. All `localStorage` read/write happens here. |
+| `client/src/api.js` | Core business logic and data persistence layer. Handles dual-sync (Server `fetchServerData`/`saveServerData` + `localStorage` cache). |
 | `client/src/contexts/AuthContext.jsx` | Google Identity Services auth state, JWT decoding, session persistence, logout. Contains the hardcoded Google Client ID. |
 | `client/src/components/LoginPage.jsx` | Full-screen Google Sign-In Portal. Shows GCP setup instructions and Google button. |
 | `client/src/App.jsx` | Root component. Contains the strict `if (!user) return <LoginPage />` auth guard. |
@@ -100,7 +101,8 @@ All the following features have been implemented, built, and deployed to IIS:
 | `client/src/pages/Tracking.jsx` | Stats calculations, session grouping, and streaks. |
 | `client/src/contexts/ConfigContext.jsx` | Global state: theme, language, activities, interval types. |
 | `client/src/i18n/en.json` & `es.json` | Localization maps for English and Spanish. |
-| `client/public/web.config` | IIS URL Rewrite rules for SPA client-side routing. Must be present in `public/` so Vite includes it in `dist/`. |
+| `client/public/web.config` | IIS URL Rewrite rules for SPA routing and API endpoint mapping (`/api/data`). |
+| `client/public/api/data.ashx` | ASP.NET Backend Handler for data synchronization and persistence. |
 
 ---
 
@@ -118,4 +120,4 @@ All the following features have been implemented, built, and deployed to IIS:
 3. Sign in with your Google account.
 4. To deploy after making changes: `npm run build` in `client/`, then copy `dist/*` to the SMB path (see Deployment section).
 
-**Goal**: Maintain the local-first, Google-authenticated, multi-user isolated paradigm while continuing to build premium UI/UX features.
+**Goal**: Maintain the hybrid-sync, Google-authenticated, multi-user isolated paradigm while continuing to build premium UI/UX features and ensuring robust cross-device data consistency.

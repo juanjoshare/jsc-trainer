@@ -11,6 +11,7 @@ export default function SectionTemplatePickerModal({
 }) {
   const { t, config } = useConfig();
   const [search, setSearch] = useState('');
+  const [categoryFilter, setCategoryFilter] = useState('all');
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
 
   const getTypeInfo = (typeVal) => {
@@ -18,13 +19,16 @@ export default function SectionTemplatePickerModal({
     return found || { label: typeVal, color: 'var(--text-3)' };
   };
 
-  const filtered = search
-    ? templates.filter(
-        (tpl) =>
-          tpl.name.toLowerCase().includes(search.toLowerCase()) ||
-          (tpl.description || '').toLowerCase().includes(search.toLowerCase())
-      )
-    : templates;
+  const categories = ['all', ...new Set(templates.map((tpl) => tpl.category || 'general'))];
+
+  const filtered = templates.filter((tpl) => {
+    const matchesCat = categoryFilter === 'all' || (tpl.category || 'general') === categoryFilter;
+    const matchesSearch =
+      !search ||
+      tpl.name.toLowerCase().includes(search.toLowerCase()) ||
+      (tpl.description || '').toLowerCase().includes(search.toLowerCase());
+    return matchesCat && matchesSearch;
+  });
 
   const handleDelete = (id, e) => {
     e.stopPropagation();
@@ -50,7 +54,7 @@ export default function SectionTemplatePickerModal({
 
         <div className="modal-body" style={{ maxHeight: '65vh', overflowY: 'auto' }}>
           {templates.length > 0 && (
-            <div style={{ marginBottom: 16 }}>
+            <div style={{ marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
               <input
                 type="text"
                 className="form-input search-bar"
@@ -58,6 +62,20 @@ export default function SectionTemplatePickerModal({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
+              {categories.length > 2 && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {categories.map((cat) => (
+                    <button
+                      key={cat}
+                      type="button"
+                      className={`period-pill ${categoryFilter === cat ? 'active' : ''}`}
+                      onClick={() => setCategoryFilter(cat)}
+                    >
+                      {cat === 'all' ? (t('Common.All') || 'All') : cat.charAt(0).toUpperCase() + cat.slice(1)}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -114,6 +132,11 @@ export default function SectionTemplatePickerModal({
                       <div>
                         <div className="template-picker-card-title">
                           📁 {tpl.name}
+                          {tpl.repetitions > 1 && (
+                            <span style={{ fontSize: '0.75rem', marginLeft: 6, color: 'var(--primary)' }}>
+                              🔁 {tpl.repetitions}×
+                            </span>
+                          )}
                         </div>
                         {tpl.description && (
                           <div className="template-picker-card-desc">

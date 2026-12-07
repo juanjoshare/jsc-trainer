@@ -1,0 +1,240 @@
+import React, { useState, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { LIBRARY_CATEGORIES, LIBRARY_ROUTINES } from '../data/routineLibrary';
+import { createRoutine, getRoutines } from '../api';
+import { useConfig } from '../contexts/ConfigContext';
+import { getRoutineStats, flattenRoutineItems } from '../utils/routineCalculations';
+import { resolveUniqueRoutineName } from '../utils/routineTransfer';
+import AdBanner from '../components/AdBanner';
+
+export default function Library({ showToast }) {
+  const { t, config } = useConfig();
+  const navigate = useNavigate();
+
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('all');
+  const [difficulty, setDifficulty] = useState('all');
+  const [durationFilter, setDurationFilter] = useState('all');
+  const [intervalTypeFilter, setIntervalTypeFilter] = useState('all');
+  const [previewRoutine, setPreviewRoutine] = useState(null);
+  const [cloningId, setCloningId] = useState(null);
+
+  const filtered = useMemo(() => {
+    return LIBRARY_ROUTINES.filter((r) => {
+      if (category !== 'all' && r.category !== category) return false;
+      if (difficulty !== 'all' && r.difficulty !== difficulty) return false;
+
+      const stats = getRoutineStats(r);
+      if (durationFilter === 'short' && stats.totalSeconds >= 600) return false;
+      if (durationFilter === 'medium' && (stats.totalSeconds < 600 || stats.totalSeconds > 1500)) return false;
+      if (durationFilter === 'long' && stats.totalSeconds <= 1500) return false;
+
+      if (intervalTypeFilter !== 'all') {
+        const flat = flattenRoutineItems(r);
+        if (!flat.some((iv) => iv.type === intervalTypeFilter)) return false;
+      }
+
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        const inName = r.name.toLowerCase().includes(q);
+        const inDesc = (r.description || '').toLowerCase().includes(q);
+        const inTags = (r.tags || []).some((tg) => tg.toLowerCase().includes(q));
+        if (!inName && !inDesc && !inTags) return false;
+      }
+
+      return true;
+    });
+  }, [category, difficulty, durationFilter, intervalTypeFilter, search]);
+
+  const handleCloneToMyRoutines = async (libRoutine) => {
+    setCloningId(libRoutine.id);
+    try {
+      const existing = await getRoutines();
+      const unique = resolveUniqueRoutineName(libRoutine.name, existing);
+      const created = await createRoutine({
+        ...libRoutine,
+        name: unique.name,
+        imported: true,
+        sourceLibraryId: libRoutine.id,
+        visibility: 'private'
+      });
+      if (showToast) {
+        showToast(t('Lib.ClonedSuccess') || `"${created.name}" added to My Routines!`, 'success');
+      }
+      navigate(`/edit/${created.id}`);
+    } catch (err) {
+      if (showToast) showToast(err.message, 'error');
+    } finally {
+      setCloningId(null);
+    }
+  };
+
+  return (
+    <div className="page-container">
+      <div className="page-header">
+        <div>
+          <h1 className="page-title">📚 {t('Lib.Title') || 'Routine Library'}</h1>
+          <p className="page-subtitle">
+            {t('Lib.Subtitle') || 'Curated interval workouts ready to run or customize in your library'}
+          </p>
+        </div>
+      </div>
+
+      {/* Category Pills */}
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
+        <button
+          type="button"
+          className={`period-pill ${category === 'all' ? 'active' : ''}`}
+          onClick={() => setCategory('all')}
+        >
+          {t('Common.All') || 'All'} ({LIBRARY_ROUTINES.length})
+        </button>
+        {LIBRARY_CATEGORIES.map((cat) => (
+          <button
+            key={cat.id}
+            type="button"
+            className={`period-pill ${category === cat.id ? 'active' : ''}`}
+            onClick={() => setCategory(cat.id)}
+          >
+            {cat.icon} {t(cat.labelKey) || cat.defaultLabel}
+          </button>
+        ))}
+      </div>
+
+      {/* Search & Filters */}
+      <div className="card" style={{ marginBottom: 20, padding: 14 }}>
+        <div className="form-row-3" style={{ gap: 10 }}>
+          <input
+            type="text"
+            className="form-input"
+            placeholder={`🔍 ${t('Lib.SearchPlaceholder') || 'Search by name or description...'}`}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <select className="form-select" value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
+            <option value="all">{t('Lib.AllLevels') || 'All Levels'}</option>
+            <option value="beginner">{t('Difficulty.Beginner') || 'Beginner'}</option>
+            <option value="intermediate">{t('Difficulty.Intermediate') || 'Intermediate'}</option>
+            <option value="advanced">{t('Difficulty.Advanced') || 'Advanced'}</option>
+          </select>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <select className="form-select" value={durationFilter} onChange={(e) => setDurationFilter(e.target.value)}>
+              <option value="all">{t('Lib.AnyDuration') || 'Any Duration'}</option>
+              <option value="short">&lt; 10 min</option>
+              <option value="medium">10 – 25 min</option>
+              <option value="long">&gt; 25 min</option>
+            </select>
+            <select className="form-select" value={intervalTypeFilter} onChange={(e) => setIntervalTypeFilter(e.target.value)}>
+              <option value="all">{t('Lib.AllTypes') || 'All Types'}</option>
+              {(config?.intervalTypes || []).map((it) => (
+                <option key={it.value} value={it.value}>{it.label}</option>
+              ))}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      {filtered.length === 0 ? (
+        <div className="empty-state">
+          <div className="empty-icon">🔍</div>
+          <p>{t('Lib.NoMatches') || 'No library routines match those filters.'}</p>
+        </div>
+      ) : (
+        <div className="play-grid">
+          {filtered.map((r) => {
+            const stats = getRoutineStats(r);
+            return (
+              <div className="play-card" key={r.id}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                  <div className="play-card-name">{r.icon} {r.name}</div>
+                  <span className="section-level-badge" style={{ textTransform: 'capitalize' }}>{r.difficulty}</span>
+                </div>
+                <p style={{ fontSize: '.85rem', color: 'var(--text-2)', lineHeight: 1.4, margin: '4px 0 8px' }}>
+                  {r.description}
+                </p>
+                <div className="play-card-meta">
+                  <span>⏱ {stats.formattedDuration}</span>
+                  {stats.sectionCount > 0 && <span>📁 {stats.sectionCount}</span>}
+                  <span>{stats.intervalCount} {t('Manage.IntervalCount')}</span>
+                </div>
+                <div style={{ display: 'flex', gap: 8, marginTop: 'auto', paddingTop: 10, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-glow btn-sm"
+                    onClick={() => navigate(`/playback/lib:${r.id}`)}
+                  >
+                    ▶ {t('PlayToday.Start')}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => setPreviewRoutine(r)}
+                  >
+                    👁 {t('Lib.Preview') || 'Details'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={cloningId === r.id}
+                    onClick={() => handleCloneToMyRoutines(r)}
+                  >
+                    {cloningId === r.id ? '...' : `📋 ${t('Lib.CloneCustomize') || 'Clone & Edit'}`}
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Preview Modal */}
+      {previewRoutine && (
+        <div className="modal-overlay" onClick={() => setPreviewRoutine(null)}>
+          <div className="modal modal-md" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3 className="modal-title">{previewRoutine.icon} {previewRoutine.name}</h3>
+                <p style={{ fontSize: '.82rem', color: 'var(--text-3)' }}>
+                  {previewRoutine.category.toUpperCase()} · {previewRoutine.difficulty} · {getRoutineStats(previewRoutine).formattedDuration}
+                </p>
+              </div>
+              <button type="button" className="modal-close" onClick={() => setPreviewRoutine(null)}>✕</button>
+            </div>
+            <div className="modal-body" style={{ maxHeight: '60vh', overflowY: 'auto' }}>
+              <p style={{ color: 'var(--text-2)', marginBottom: 10 }}>{previewRoutine.description}</p>
+              {previewRoutine.instructions && (
+                <div className="card" style={{ padding: 10, marginBottom: 14, fontSize: '.85rem' }}>
+                  <strong>💡 {t('Lib.Instructions') || 'Instructions'}:</strong> {previewRoutine.instructions}
+                </div>
+              )}
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {flattenRoutineItems(previewRoutine).slice(0, 20).map((iv, idx) => (
+                  <div key={iv.id + idx} className="routine-row" style={{ padding: '8px 12px' }}>
+                    <span style={{ fontWeight: 600, fontSize: '.85rem' }}>
+                      {idx + 1}. {iv.description || iv.type}
+                    </span>
+                    <span style={{ fontSize: '.82rem', color: 'var(--primary)', fontWeight: 700 }}>
+                      {iv.unit === 'minutes' ? `${iv.duration}m` : `${iv.duration}s`}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-ghost" onClick={() => setPreviewRoutine(null)}>
+                {t('CreateEdit.Cancel')}
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => handleCloneToMyRoutines(previewRoutine)}>
+                📋 {t('Lib.CloneCustomize') || 'Clone & Edit'}
+              </button>
+              <button type="button" className="btn btn-glow" onClick={() => navigate(`/playback/lib:${previewRoutine.id}`)}>
+                ▶ {t('PlayToday.Start')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <AdBanner placement="library" />
+    </div>
+  );
+}

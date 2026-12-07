@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useConfig } from '../contexts/ConfigContext';
 import { compressImageFile, formatFileSize } from '../utils/imageCompressor';
+import { SOUND_OPTIONS } from '../sounds';
 
 const MAX_IMAGES = 5;
 
@@ -14,7 +15,14 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
   const [duration, setDuration] = useState(interval?.duration || 30);
   const [unit, setUnit] = useState(interval?.unit || 'seconds');
   const [type, setType] = useState(interval?.type || defaultType);
+  const [customColor, setCustomColor] = useState(interval?.customColor || '');
   const [description, setDescription] = useState(interval?.description || '');
+  const [notes, setNotes] = useState(interval?.notes || '');
+  const [sound, setSound] = useState(interval?.sound || '');
+  const [countdownSec, setCountdownSec] = useState(
+    interval?.countdownSec !== null && interval?.countdownSec !== undefined ? String(interval.countdownSec) : ''
+  );
+  const [repeatTarget, setRepeatTarget] = useState(interval?.repeatTarget || '');
   const [images, setImages] = useState(Array.isArray(interval?.images) ? interval.images : []);
   const [compressing, setCompressing] = useState(false);
   const [error, setError] = useState('');
@@ -74,7 +82,12 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
       duration: Number(duration),
       unit,
       type,
+      customColor: customColor || null,
       description: description.trim(),
+      notes: notes.trim(),
+      sound: sound || null,
+      countdownSec: countdownSec !== '' ? Number(countdownSec) : null,
+      repeatTarget: repeatTarget.trim(),
       images: images.slice(0, MAX_IMAGES)
     });
   };
@@ -117,13 +130,66 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
             </div>
           </div>
 
-          <div className="form-group">
-            <label className="form-label" htmlFor="iv-type">{t('IntervalModal.Type')}</label>
-            <select id="iv-type" className="form-select" value={type} onChange={(e) => setType(e.target.value)}>
-              {config.intervalTypes.map((tItem) => (
-                <option key={tItem.value} value={tItem.value}>{tItem.label}</option>
-              ))}
-            </select>
+          <div className="form-row">
+            <div className="form-group">
+              <label className="form-label" htmlFor="iv-type">{t('IntervalModal.Type')}</label>
+              <select id="iv-type" className="form-select" value={type} onChange={(e) => setType(e.target.value)}>
+                {config.intervalTypes.map((tItem) => (
+                  <option key={tItem.value} value={tItem.value}>{tItem.icon ? `${tItem.icon} ` : ''}{tItem.label}</option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="iv-repeat">{t('IntervalModal.RepeatTarget') || 'Rep / Target Indicator'}</label>
+              <input
+                id="iv-repeat"
+                className="form-input"
+                type="text"
+                maxLength={40}
+                value={repeatTarget}
+                placeholder={t('IntervalModal.RepeatTargetPlaceholder') || 'e.g. 12 reps / Max effort'}
+                onChange={(e) => setRepeatTarget(e.target.value)}
+              />
+            </div>
+          </div>
+
+          <div className="form-row-3">
+            <div className="form-group">
+              <label className="form-label" htmlFor="iv-color">{t('IntervalModal.CustomColor') || 'Color Override'}</label>
+              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                <input
+                  id="iv-color"
+                  type="color"
+                  value={customColor || (config.intervalTypes.find((x) => x.value === type)?.color || '#6c63ff')}
+                  onChange={(e) => setCustomColor(e.target.value)}
+                  style={{ width: 42, height: 38, border: 'none', background: 'transparent', cursor: 'pointer' }}
+                />
+                {customColor && (
+                  <button type="button" className="btn btn-ghost btn-xs" onClick={() => setCustomColor('')}>
+                    ↺
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="iv-sound">{t('IntervalModal.Sound') || 'Transition Sound'}</label>
+              <select id="iv-sound" className="form-select" value={sound} onChange={(e) => setSound(e.target.value)}>
+                <option value="">{t('IntervalModal.InheritFromType') || 'Inherit from type'}</option>
+                {SOUND_OPTIONS.map((s) => (
+                  <option key={s.id} value={s.id}>{t(s.labelKey) || s.defaultLabel}</option>
+                ))}
+              </select>
+            </div>
+            <div className="form-group">
+              <label className="form-label" htmlFor="iv-countdown">{t('IntervalModal.Countdown') || 'Pre-Countdown'}</label>
+              <select id="iv-countdown" className="form-select" value={countdownSec} onChange={(e) => setCountdownSec(e.target.value)}>
+                <option value="">{t('IntervalModal.InheritFromConfig') || 'Default'}</option>
+                <option value="0">0s</option>
+                <option value="3">3s</option>
+                <option value="5">5s</option>
+                <option value="10">10s</option>
+              </select>
+            </div>
           </div>
 
           <div className="form-group">
@@ -139,6 +205,19 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
             <span style={{ fontSize: '.75rem', color: 'var(--text-3)', textAlign: 'right', display: 'block', marginTop: 2 }}>
               {description.length}/500
             </span>
+          </div>
+
+          <div className="form-group">
+            <label className="form-label" htmlFor="iv-notes">{t('IntervalModal.Notes') || 'Coaching Notes (Optional)'}</label>
+            <input
+              id="iv-notes"
+              className="form-input"
+              type="text"
+              maxLength={300}
+              value={notes}
+              placeholder={t('IntervalModal.NotesPlaceholder') || 'Form cues, tempo, weight...'}
+              onChange={(e) => setNotes(e.target.value)}
+            />
           </div>
 
           {/* Image Uploading Section */}

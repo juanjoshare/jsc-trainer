@@ -41,8 +41,10 @@ function SortableStandaloneInterval({
   const durLabel = iv.unit === 'minutes' ? `${iv.duration}m` : `${iv.duration}s`;
   const typeDef = config.intervalTypes.find((t) => t.value === iv.type) || {
     label: iv.type,
-    color: 'var(--text-3)'
+    color: 'var(--text-3)',
+    icon: ''
   };
+  const effectiveColor = iv.customColor || typeDef.color;
 
   const imagesCount = Array.isArray(iv.images) ? iv.images.length : 0;
 
@@ -60,13 +62,18 @@ function SortableStandaloneInterval({
           <span
             className="type-badge dynamic"
             style={{
-              '--interval-color': typeDef.color,
-              '--interval-color-alpha': `${typeDef.color}26`
+              '--interval-color': effectiveColor,
+              '--interval-color-alpha': `${effectiveColor}26`
             }}
           >
-            {typeDef.label}
+            {typeDef.icon ? `${typeDef.icon} ` : ''}{typeDef.label}
           </span>
           <span className="interval-name">{durLabel}</span>
+          {iv.repeatTarget && (
+            <span className="interval-image-badge" style={{ color: 'var(--primary)' }}>
+              🎯 {iv.repeatTarget}
+            </span>
+          )}
           {imagesCount > 0 && (
             <span className="interval-image-badge" title={`${imagesCount} attached image(s)`}>
               🖼 {imagesCount}
@@ -74,6 +81,7 @@ function SortableStandaloneInterval({
           )}
         </div>
         {iv.description && <div className="interval-desc">{iv.description}</div>}
+        {iv.notes && <div className="interval-desc" style={{ opacity: 0.75, fontSize: '.76rem' }}>📝 {iv.notes}</div>}
       </div>
       <div className="interval-actions">
         <button
@@ -108,10 +116,12 @@ function SortableStandaloneInterval({
 export default function IntervalListEditor({
   items = [],
   onReorder,
+  onReorderAtPath,
   onEditInterval,
   onDeleteInterval,
   onDuplicateInterval,
   onUpdateSectionName,
+  onUpdateSectionProps,
   onDuplicateSection,
   onDeleteSection,
   onSaveSectionAsTemplate,
@@ -182,6 +192,7 @@ export default function IntervalListEditor({
                     path={[index]}
                     depth={1}
                     onUpdateSectionName={onUpdateSectionName}
+                    onUpdateSectionProps={onUpdateSectionProps}
                     onDuplicateSection={onDuplicateSection}
                     onDeleteSection={onDeleteSection}
                     onSaveSectionAsTemplate={onSaveSectionAsTemplate}
@@ -192,6 +203,7 @@ export default function IntervalListEditor({
                     onDeleteInterval={onDeleteInterval}
                     onDuplicateInterval={onDuplicateInterval}
                     onReorder={onReorder}
+                    onReorderAtPath={onReorderAtPath}
                   />
                 );
               }

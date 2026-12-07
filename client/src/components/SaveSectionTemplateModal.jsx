@@ -2,10 +2,22 @@ import React, { useState } from 'react';
 import { useConfig } from '../contexts/ConfigContext';
 import { calculateSectionDuration, formatDuration, calculateSubtreeDepth } from '../utils/routineCalculations';
 
+export const TEMPLATE_CATEGORIES = [
+  'general',
+  'warmup',
+  'hiit',
+  'tabata',
+  'strength',
+  'cardio',
+  'mobility',
+  'cooldown'
+];
+
 export default function SaveSectionTemplateModal({ section, onSave, onClose }) {
   const { t, config } = useConfig();
   const [name, setName] = useState(section?.name || '');
   const [description, setDescription] = useState(section?.description || '');
+  const [category, setCategory] = useState(section?.category || 'general');
   const [nameError, setNameError] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -63,6 +75,10 @@ export default function SaveSectionTemplateModal({ section, onSave, onClose }) {
       await onSave({
         name: name.trim(),
         description: description.trim(),
+        category,
+        repetitions: Math.max(1, parseInt(section?.repetitions, 10) || 1),
+        restBetweenRepsSec: Math.max(0, parseInt(section?.restBetweenRepsSec, 10) || 0),
+        restAfterSectionSec: Math.max(0, parseInt(section?.restAfterSectionSec, 10) || 0),
         items: childItems
       });
       onClose();
@@ -126,6 +142,24 @@ export default function SaveSectionTemplateModal({ section, onSave, onClose }) {
                 }}
               />
               {nameError && <span className="form-error">{nameError}</span>}
+            </div>
+
+            <div className="form-group">
+              <label className="form-label" htmlFor="template-category">
+                {t('TemplateModal.Category') || 'Category'}
+              </label>
+              <select
+                id="template-category"
+                className="form-select"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+              >
+                {TEMPLATE_CATEGORIES.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat.charAt(0).toUpperCase() + cat.slice(1)}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="form-group">

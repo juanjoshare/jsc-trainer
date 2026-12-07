@@ -2,7 +2,14 @@ node_modules/
 client/node_modules/
 mobile/node_modules/
 client/dist/
-client/android/
 .env
 *.local
 mobile/
+client/android/.kotlin/
+client/android/.idea/
+client/android/app/src/main/SharedDocuments.cannedSearch/
+client/public/App_Data/v2/
+client/public/App_Data/users/
+client/public/App_Data/.auth_secret
+server/data/v2/
+server/data/.auth_secret

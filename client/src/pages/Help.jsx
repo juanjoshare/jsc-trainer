@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useConfig } from '../contexts/ConfigContext';
+import AdBanner from '../components/AdBanner';
 
 export default function Help() {
   const { t } = useConfig();
@@ -161,6 +162,8 @@ export default function Help() {
           </div>
         ))}
       </div>
+
+      <AdBanner placement="info" />
     </div>
   );
 }

@@ -1,14 +1,28 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { getActiveUser, setActiveUser, ensureData } from '../api';
+import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+import {
+  getActiveUser,
+  getAuthSession,
+  setAuthSession,
+  ensureData,
+  authenticateWithGoogleToken,
+  verifyCurrentSession,
+  logoutFromServer,
+  deleteAccountOnServer,
+  syncNow
+} from '../api';
 
 const AuthContext = createContext();
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => getActiveUser());
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState('');
   const [googleClientId, setGoogleClientId] = useState(() => {
-    return import.meta.env.VITE_GOOGLE_CLIENT_ID
-      || localStorage.getItem('rt_google_client_id')
-      || '503799406164-qadm00fj25hsb4f6lci9hfm5v0dfoiap.apps.googleusercontent.com';
+    return (
+      import.meta.env.VITE_GOOGLE_CLIENT_ID ||
+      localStorage.getItem('rt_google_client_id') ||
+      '503799406164-qadm00fj25hsb4f6lci9hfm5v0dfoiap.apps.googleusercontent.com'
+    );
   });
 
   useEffect(() => {
@@ -23,6 +37,28 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  // Verify existing server-issued session on mount & listen for 401 unauthorized events
+  useEffect(() => {
+    const current = getAuthSession();
+    if (current) {
+      verifyCurrentSession().then((verified) => {
+        if (!verified) {
+          setUser(null);
+        } else {
+          setUser(verified.user);
+          syncNow({ forcePush: true }).catch(() => {});
+        }
+      });
+    }
+
+    const handleUnauthorized = () => {
+      setAuthSession(null);
+      setUser(null);
+    };
+    window.addEventListener('jsctrainer:unauthorized', handleUnauthorized);
+    return () => window.removeEventListener('jsctrainer:unauthorized', handleUnauthorized);
+  }, []);
+
   const saveClientId = (newId) => {
     if (newId) {
       localStorage.setItem('rt_google_client_id', newId.trim());
@@ -30,56 +66,64 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const loginWithGoogleCredential = (credentialToken) => {
+  const loginWithGoogleCredential = useCallback(async (credentialToken) => {
+    setAuthLoading(true);
+    setAuthError('');
     try {
-      // Decode JWT Payload from Google Identity Services
-      const base64Url = credentialToken.split('.')[1];
-      const base64 = base64Url.replace(/-/g, '+').replace(/_/g, '/');
-      const jsonPayload = decodeURIComponent(
-        atob(base64)
-          .split('')
-          .map((c) => '%' + ('00' + c.charCodeAt(0).toString(16)).slice(-2))
-          .join('')
-      );
-      const payload = JSON.parse(jsonPayload);
-
-      const userData = {
-        id: payload.sub,
-        sub: payload.sub,
-        email: payload.email,
-        name: payload.name || payload.email.split('@')[0],
-        picture: payload.picture || `https://api.dicebear.com/7.x/bottts/svg?seed=${payload.email}`
-      };
-
-      setActiveUser(userData);
-      setUser(userData);
+      // Server validates Google ID token signature, issuer, audience, and expiry
+      const session = await authenticateWithGoogleToken(credentialToken);
+      setUser(session.user);
       ensureData();
+      await syncNow({ forcePush: true });
     } catch (err) {
-      console.error("Failed to decode Google Credential", err);
+      console.error('Authentication failed:', err);
+      setAuthSession(null);
+      setUser(null);
+      setAuthError(err?.message || 'Google authentication failed on server.');
+    } finally {
+      setAuthLoading(false);
     }
-  };
+  }, []);
 
-  const logout = () => {
+  const logout = useCallback(async () => {
     try {
       if (window.google?.accounts?.id) {
         window.google.accounts.id.disableAutoSelect();
       }
     } catch (e) {
-      console.warn("Failed to disable auto-select", e);
+      console.warn('Failed to disable auto-select', e);
     }
-    setActiveUser(null);
+    await logoutFromServer();
     setUser(null);
     ensureData();
-  };
+  }, []);
+
+  const deleteAccount = useCallback(async () => {
+    await deleteAccountOnServer();
+    try {
+      if (window.google?.accounts?.id) {
+        window.google.accounts.id.disableAutoSelect();
+      }
+    } catch {
+      // ignore
+    }
+    setUser(null);
+  }, []);
 
   return (
-    <AuthContext.Provider value={{
-      user,
-      googleClientId,
-      saveClientId,
-      loginWithGoogleCredential,
-      logout
-    }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        authLoading,
+        authError,
+        clearAuthError: () => setAuthError(''),
+        googleClientId,
+        saveClientId,
+        loginWithGoogleCredential,
+        logout,
+        deleteAccount
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

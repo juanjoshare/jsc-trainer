@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import { v4 as uuidv4 } from 'uuid';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -139,12 +140,284 @@ function validateRoutine(body, existingRoutines, excludeId = null) {
   return errors;
 }
 
-// ── App ──────────────────────────────────────────────
+// ── App & Security Config ────────────────────────────
 const app = express();
 app.use(cors());
-app.use(express.json());
+app.use(express.json({ limit: '10mb' }));
 
 ensureDataFile();
+
+const AUTH_SECRET = process.env.JSCTRAINER_AUTH_SECRET || (() => {
+  const sf = path.join(DATA_DIR, '.auth_secret');
+  if (fs.existsSync(sf)) return fs.readFileSync(sf, 'utf-8').trim();
+  const generated = crypto.randomBytes(48).toString('base64');
+  fs.writeFileSync(sf, generated, 'utf-8');
+  return generated;
+})();
+
+const ALLOWED_CLIENT_IDS = (process.env.JSCTRAINER_GOOGLE_CLIENT_ID ||
+  '503799406164-qadm00fj25hsb4f6lci9hfm5v0dfoiap.apps.googleusercontent.com')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+const revokedTokens = new Set();
+let cachedGoogleCerts = null;
+let cachedCertsExp = 0;
+
+function b64UrlEncode(buf) {
+  return Buffer.from(buf).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+}
+
+function b64UrlDecode(str) {
+  let pad = str.replace(/-/g, '+').replace(/_/g, '/');
+  while (pad.length % 4) pad += '=';
+  return Buffer.from(pad, 'base64');
+}
+
+async function getGoogleJwks() {
+  if (cachedGoogleCerts && Date.now() < cachedCertsExp) return cachedGoogleCerts;
+  const res = await fetch('https://www.googleapis.com/oauth2/v3/certs');
+  if (!res.ok) throw new Error('Failed to fetch Google certs');
+  const data = await res.json();
+  cachedGoogleCerts = data.keys || [];
+  cachedCertsExp = Date.now() + 3600 * 1000;
+  return cachedGoogleCerts;
+}
+
+async function verifyGoogleCredential(idToken) {
+  const parts = String(idToken || '').split('.');
+  if (parts.length !== 3) throw new Error('Malformed Google ID token.');
+  const header = JSON.parse(b64UrlDecode(parts[0]).toString('utf8'));
+  const payload = JSON.parse(b64UrlDecode(parts[1]).toString('utf8'));
+  if (header.alg !== 'RS256' || !header.kid) throw new Error('Unsupported Google token header.');
+
+  const keys = await getGoogleJwks();
+  const jwk = keys.find((k) => k.kid === header.kid);
+  if (!jwk) throw new Error('Unknown Google signing key.');
+
+  const keyObj = crypto.createPublicKey({ key: jwk, format: 'jwk' });
+  const ok = crypto.verify(
+    'RSA-SHA256',
+    Buffer.from(`${parts[0]}.${parts[1]}`),
+    keyObj,
+    b64UrlDecode(parts[2])
+  );
+  if (!ok) throw new Error('Invalid Google token signature.');
+
+  const now = Math.floor(Date.now() / 1000);
+  if (!['https://accounts.google.com', 'accounts.google.com'].includes(payload.iss)) {
+    throw new Error('Invalid Google token issuer.');
+  }
+  if (!ALLOWED_CLIENT_IDS.includes(payload.aud)) {
+    throw new Error('Google token audience mismatch.');
+  }
+  if (!payload.exp || payload.exp <= now - 60) throw new Error('Google token expired.');
+  if (!payload.sub) throw new Error('Google token missing subject.');
+  if (payload.email && !payload.email_verified) throw new Error('Google email not verified.');
+
+  return payload;
+}
+
+function issueSessionJwt(user) {
+  const now = Math.floor(Date.now() / 1000);
+  const exp = now + 7 * 86400;
+  const h = b64UrlEncode(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+  const p = b64UrlEncode(JSON.stringify({
+    iss: 'jsctrainer',
+    aud: 'jsctrainer-api',
+    sub: user.id,
+    email: user.email,
+    name: user.name,
+    iat: now,
+    exp,
+    jti: uuidv4()
+  }));
+  const sig = b64UrlEncode(crypto.createHmac('sha256', AUTH_SECRET).update(`${h}.${p}`).digest());
+  return { token: `${h}.${p}.${sig}`, expiresAt: exp };
+}
+
+function requireAuth(req, res, next) {
+  const auth = req.headers.authorization || '';
+  const token = auth.startsWith('Bearer ') ? auth.slice(7).trim() : null;
+  if (!token) return res.status(401).json({ success: false, error: 'Authentication token required.' });
+
+  try {
+    const parts = token.split('.');
+    if (parts.length !== 3) throw new Error('Malformed token.');
+    const expected = crypto.createHmac('sha256', AUTH_SECRET).update(`${parts[0]}.${parts[1]}`).digest();
+    const actual = b64UrlDecode(parts[2]);
+    if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
+      throw new Error('Invalid signature.');
+    }
+    const payload = JSON.parse(b64UrlDecode(parts[1]).toString('utf8'));
+    if (payload.iss !== 'jsctrainer' || payload.aud !== 'jsctrainer-api') throw new Error('Invalid claims.');
+    if (!payload.exp || payload.exp <= Math.floor(Date.now() / 1000)) throw new Error('Token expired.');
+    if (revokedTokens.has(payload.jti)) throw new Error('Token revoked.');
+
+    const qUser = req.query.user;
+    if (qUser && qUser !== payload.sub && !qUser.startsWith('u_')) {
+      // Allow legacy key only if it matches user's own email key stored in user.json
+      const uFile = path.join(DATA_DIR, 'v2', 'users', payload.sub, 'user.json');
+      const uData = fs.existsSync(uFile) ? JSON.parse(fs.readFileSync(uFile, 'utf8')) : null;
+      if (!uData || qUser !== uData.legacyUserKey) {
+        return res.status(403).json({ success: false, error: 'Cross-user access forbidden.' });
+      }
+    } else if (qUser && qUser !== payload.sub) {
+      return res.status(403).json({ success: false, error: 'Cross-user access forbidden.' });
+    }
+
+    req.auth = payload;
+    next();
+  } catch (err) {
+    res.status(401).json({ success: false, error: err.message || 'Unauthorized.' });
+  }
+}
+
+function getUserV2Dir(userId) {
+  const safeId = String(userId).replace(/[^a-zA-Z0-9_-]/g, '_');
+  const dir = path.join(DATA_DIR, 'v2', 'users', safeId);
+  if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+app.post('/api/auth/google', async (req, res) => {
+  try {
+    const g = await verifyGoogleCredential(req.body?.credential);
+    const userId = 'u_' + crypto.createHash('sha256').update(`jsctrainer:${g.sub}`).digest('hex').slice(0, 24);
+    const legacyUserKey = (g.email || g.sub).toLowerCase().replace(/[^a-z0-9_]/g, '_');
+    const dir = getUserV2Dir(userId);
+    const user = {
+      id: userId,
+      sub: g.sub,
+      email: g.email || '',
+      name: g.name || 'Athlete',
+      picture: g.picture || '',
+      legacyUserKey
+    };
+    fs.writeFileSync(path.join(dir, 'user.json'), JSON.stringify(user, null, 2));
+    const { token, expiresAt } = issueSessionJwt(user);
+    res.json({ success: true, token, expiresAt, user });
+  } catch (err) {
+    res.status(401).json({ success: false, error: err.message });
+  }
+});
+
+app.get('/api/auth/me', requireAuth, (req, res) => {
+  const dir = getUserV2Dir(req.auth.sub);
+  const uf = path.join(dir, 'user.json');
+  if (!fs.existsSync(uf)) return res.status(401).json({ success: false, error: 'User not found.' });
+  res.json({ success: true, user: JSON.parse(fs.readFileSync(uf, 'utf8')) });
+});
+
+app.post('/api/auth/logout', requireAuth, (req, res) => {
+  revokedTokens.add(req.auth.jti);
+  res.json({ success: true });
+});
+
+app.get('/api/sync', requireAuth, (req, res) => {
+  const dir = getUserV2Dir(req.auth.sub);
+  const readCol = (name, def) => {
+    const fp = path.join(dir, `${name}.json`);
+    return fs.existsSync(fp) ? JSON.parse(fs.readFileSync(fp, 'utf8')) : def;
+  };
+  res.json({
+    success: true,
+    serverTime: new Date().toISOString(),
+    routines: readCol('routines', []),
+    sectionTemplates: readCol('section_templates', []),
+    sessions: readCol('sessions', []),
+    config: readCol('config', {}),
+    conflicts: []
+  });
+});
+
+app.post('/api/sync', requireAuth, (req, res) => {
+  const dir = getUserV2Dir(req.auth.sub);
+  const writeCol = (name, val) => {
+    fs.writeFileSync(path.join(dir, `${name}.json`), JSON.stringify(val, null, 2));
+  };
+  if (Array.isArray(req.body?.routines)) writeCol('routines', req.body.routines);
+  if (Array.isArray(req.body?.sectionTemplates)) writeCol('section_templates', req.body.sectionTemplates);
+  if (Array.isArray(req.body?.sessions)) writeCol('sessions', req.body.sessions);
+  if (req.body?.config && typeof req.body.config === 'object') writeCol('config', req.body.config);
+  const readCol = (name, def) => {
+    const fp = path.join(dir, `${name}.json`);
+    return fs.existsSync(fp) ? JSON.parse(fs.readFileSync(fp, 'utf8')) : def;
+  };
+  res.json({
+    success: true,
+    serverTime: new Date().toISOString(),
+    routines: readCol('routines', []),
+    sectionTemplates: readCol('section_templates', []),
+    sessions: readCol('sessions', []),
+    config: readCol('config', {}),
+    conflicts: []
+  });
+});
+
+// ── Per-User Data Persistence (Authenticated & Isolated) ──
+app.get('/api/data', requireAuth, (req, res) => {
+  const type = ((req.query.type || 'routines').toString().toLowerCase()).replace(/[^a-z0-9_]/g, '_');
+  if (!['routines', 'config', 'sessions', 'section_templates'].includes(type)) {
+    return res.status(400).json({ success: false, error: 'Invalid type.' });
+  }
+  const filePath = path.join(getUserV2Dir(req.auth.sub), `${type}.json`);
+  if (fs.existsSync(filePath)) {
+    try {
+      return res.json(JSON.parse(fs.readFileSync(filePath, 'utf-8')));
+    } catch {
+      return res.json(null);
+    }
+  }
+  return res.json(null);
+});
+
+app.post('/api/data', requireAuth, (req, res) => {
+  const type = ((req.query.type || 'routines').toString().toLowerCase()).replace(/[^a-z0-9_]/g, '_');
+  if (!['routines', 'config', 'sessions', 'section_templates'].includes(type)) {
+    return res.status(400).json({ success: false, error: 'Invalid type.' });
+  }
+  const filePath = path.join(getUserV2Dir(req.auth.sub), `${type}.json`);
+  fs.writeFileSync(filePath, JSON.stringify(req.body, null, 2), 'utf-8');
+  res.json({ success: true, saved: true });
+});
+
+// ── Shared Routines (Public Read, Owner Write) ────────
+const SHARED_FILE = path.join(DATA_DIR, 'v2', 'shared_routines.json');
+function readSharedMap() {
+  if (!fs.existsSync(SHARED_FILE)) return {};
+  try { return JSON.parse(fs.readFileSync(SHARED_FILE, 'utf8')); } catch { return {}; }
+}
+
+app.get('/api/share/:code', (req, res) => {
+  const map = readSharedMap();
+  const item = map[req.params.code];
+  if (!item || item.isPublic === false) return res.status(404).json({ success: false, error: 'Shared routine not found.' });
+  res.json({ success: true, share: item });
+});
+
+app.post('/api/share', requireAuth, (req, res) => {
+  const routine = req.body?.routine;
+  if (!routine) return res.status(400).json({ success: false, error: 'Routine snapshot required.' });
+  const shareCode = req.body?.shareCode || uuidv4().replace(/-/g, '').slice(0, 10);
+  const map = readSharedMap();
+  if (map[shareCode] && map[shareCode].ownerUserId !== req.auth.sub) {
+    return res.status(403).json({ success: false, error: 'Cannot overwrite another user share.' });
+  }
+  map[shareCode] = {
+    id: uuidv4(),
+    shareCode,
+    ownerUserId: req.auth.sub,
+    routineId: routine.id || '',
+    snapshot: routine,
+    isPublic: true,
+    createdAt: new Date().toISOString()
+  };
+  fs.mkdirSync(path.dirname(SHARED_FILE), { recursive: true });
+  fs.writeFileSync(SHARED_FILE, JSON.stringify(map, null, 2));
+  res.json({ success: true, shareCode, share: map[shareCode] });
+});
 
 // GET config
 app.get('/api/config', (_req, res) => {

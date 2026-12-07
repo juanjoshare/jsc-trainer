@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Routine Trainer</string>
+    <string name="title_activity_main">Routine Trainer</string>
+    <string name="package_name">com.routinetrainer.app</string>
+    <string name="custom_url_scheme">com.routinetrainer.app</string>
+</resources>

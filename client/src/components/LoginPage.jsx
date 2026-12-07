@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useConfig } from '../contexts/ConfigContext';
 
 export default function LoginPage() {
-  const { googleClientId, saveClientId, loginWithGoogleCredential } = useAuth();
+  const { googleClientId, saveClientId, loginWithGoogleCredential, authLoading, authError } = useAuth();
   const { t } = useConfig();
   const googleBtnRef = useRef(null);
   const hasClientId = !!googleClientId;
@@ -139,6 +140,16 @@ export default function LoginPage() {
           {/* Real Google Sign-In Button */}
           <div style={{ position: 'relative', zIndex: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px', margin: '20px 0' }}>
             <div ref={googleBtnRef} style={{ minHeight: '44px' }} />
+            {authLoading && (
+              <div style={{ fontSize: '.88rem', color: 'var(--primary)', fontWeight: 600 }}>
+                {t('Auth.Verifying') || 'Verifying session with server...'}
+              </div>
+            )}
+            {authError && (
+              <div className="form-error" style={{ maxWidth: '420px', textAlign: 'center', padding: '10px 14px', borderRadius: 'var(--radius-sm)', background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)' }}>
+                {authError}
+              </div>
+            )}
             {!window.google?.accounts?.id && (
               <div style={{ fontSize: '.85rem', color: 'var(--text-3)' }}>Loading Google Sign-In...</div>
             )}
@@ -174,6 +185,12 @@ export default function LoginPage() {
           </div>
         </>
       )}
+
+      <div style={{ position: 'relative', zIndex: 2, marginTop: 22 }}>
+        <Link to="/privacy" style={{ fontSize: '.82rem', color: 'var(--text-3)', textDecoration: 'underline' }}>
+          🛡️ {t('Privacy.Title') || 'Privacy Policy & Data Control'}
+        </Link>
+      </div>
     </div>
   );
 }

@@ -48,13 +48,20 @@ export function exportRoutineToCSV(routine) {
     'RoutineName',
     'RoutineDescription',
     'Activity',
+    'Difficulty',
+    'Tags',
     'SectionL1',
     'SectionL2',
     'SectionL3',
+    'SectionReps',
+    'SectionRestBetweenSec',
+    'SectionRestAfterSec',
     'IntervalType',
     'Duration',
     'Unit',
     'IntervalDescription',
+    'Notes',
+    'RepeatTarget',
     'Images'
   ];
 
@@ -64,51 +71,70 @@ export function exportRoutineToCSV(routine) {
   const routineName = routine.name || 'Untitled Routine';
   const routineDesc = routine.description || '';
   const activity = routine.activity || '';
+  const difficulty = routine.difficulty || 'intermediate';
+  const tags = Array.isArray(routine.tags) ? routine.tags.join(';') : '';
 
-  function processItems(items, l1 = '', l2 = '', l3 = '', depth = 1) {
+  function processItems(items, l1 = '', l2 = '', l3 = '', depth = 1, secMeta = { reps: 1, restBetween: 0, restAfter: 0 }) {
     if (!Array.isArray(items)) return;
     for (const item of items) {
       if (item.itemType === 'section') {
         const nextL1 = depth === 1 ? (item.name || 'Section') : l1;
         const nextL2 = depth === 2 ? (item.name || 'Sub-section') : l2;
         const nextL3 = depth === 3 ? (item.name || 'Sub-section L3') : l3;
-        
+        const nextMeta = {
+          reps: Math.max(1, parseInt(item.repetitions, 10) || 1),
+          restBetween: Math.max(0, parseInt(item.restBetweenRepsSec, 10) || 0),
+          restAfter: Math.max(0, parseInt(item.restAfterSectionSec, 10) || 0)
+        };
+
         const childItems = Array.isArray(item.items)
           ? item.items
           : (Array.isArray(item.intervals) ? item.intervals.map(iv => ({ ...iv, itemType: 'interval' })) : []);
 
         if (childItems.length === 0) {
-          // Empty section placeholder row
           rows.push([
             escapeCSV(routineName),
             escapeCSV(routineDesc),
             escapeCSV(activity),
+            escapeCSV(difficulty),
+            escapeCSV(tags),
             escapeCSV(nextL1),
             escapeCSV(nextL2),
             escapeCSV(nextL3),
+            escapeCSV(nextMeta.reps),
+            escapeCSV(nextMeta.restBetween),
+            escapeCSV(nextMeta.restAfter),
             escapeCSV(''),
             escapeCSV('0'),
             escapeCSV('seconds'),
             escapeCSV(item.description || ''),
+            escapeCSV(''),
+            escapeCSV(''),
             escapeCSV('[]')
           ].join(','));
         } else {
-          processItems(childItems, nextL1, nextL2, nextL3, depth + 1);
+          processItems(childItems, nextL1, nextL2, nextL3, depth + 1, nextMeta);
         }
       } else {
-        // Interval
         const imagesJson = JSON.stringify((item.images || []).map(img => typeof img === 'string' ? { dataUrl: img } : img));
         rows.push([
           escapeCSV(routineName),
           escapeCSV(routineDesc),
           escapeCSV(activity),
+          escapeCSV(difficulty),
+          escapeCSV(tags),
           escapeCSV(l1),
           escapeCSV(l2),
           escapeCSV(l3),
+          escapeCSV(secMeta.reps),
+          escapeCSV(secMeta.restBetween),
+          escapeCSV(secMeta.restAfter),
           escapeCSV(item.type || 'work'),
           escapeCSV(item.duration || 30),
           escapeCSV(item.unit || 'seconds'),
           escapeCSV(item.description || ''),
+          escapeCSV(item.notes || ''),
+          escapeCSV(item.repeatTarget || ''),
           escapeCSV(imagesJson)
         ].join(','));
       }
@@ -140,18 +166,27 @@ export function parseRoutineFromCSV(csvText) {
   const routineNameIdx = headerCols.indexOf('RoutineName');
   const routineDescIdx = headerCols.indexOf('RoutineDescription');
   const activityIdx = headerCols.indexOf('Activity');
+  const difficultyIdx = headerCols.indexOf('Difficulty');
+  const tagsIdx = headerCols.indexOf('Tags');
   const l1Idx = headerCols.indexOf('SectionL1');
   const l2Idx = headerCols.indexOf('SectionL2');
   const l3Idx = headerCols.indexOf('SectionL3');
+  const secRepsIdx = headerCols.indexOf('SectionReps');
+  const secRestBetIdx = headerCols.indexOf('SectionRestBetweenSec');
+  const secRestAfterIdx = headerCols.indexOf('SectionRestAfterSec');
   const typeIdx = headerCols.indexOf('IntervalType');
   const durationIdx = headerCols.indexOf('Duration');
   const unitIdx = headerCols.indexOf('Unit');
   const descIdx = headerCols.indexOf('IntervalDescription');
+  const notesIdx = headerCols.indexOf('Notes');
+  const repeatTargetIdx = headerCols.indexOf('RepeatTarget');
   const imagesIdx = headerCols.indexOf('Images');
 
   let routineName = '';
   let routineDescription = '';
   let activity = '';
+  let difficulty = 'intermediate';
+  let tags = [];
 
   const items = [];
   const l1Map = new Map(); // l1Name -> sectionItem
@@ -171,14 +206,25 @@ export function parseRoutineFromCSV(csvText) {
     if (!activity && activityIdx >= 0 && cols[activityIdx]) {
       activity = cols[activityIdx].trim();
     }
+    if (difficultyIdx >= 0 && cols[difficultyIdx]) {
+      difficulty = cols[difficultyIdx].trim() || 'intermediate';
+    }
+    if (tags.length === 0 && tagsIdx >= 0 && cols[tagsIdx]) {
+      tags = cols[tagsIdx].split(';').map(s => s.trim()).filter(Boolean);
+    }
 
     const sL1 = l1Idx >= 0 ? (cols[l1Idx] || '').trim() : '';
     const sL2 = l2Idx >= 0 ? (cols[l2Idx] || '').trim() : '';
     const sL3 = l3Idx >= 0 ? (cols[l3Idx] || '').trim() : '';
+    const secReps = secRepsIdx >= 0 ? Math.max(1, parseInt(cols[secRepsIdx], 10) || 1) : 1;
+    const secRestBetween = secRestBetIdx >= 0 ? Math.max(0, parseInt(cols[secRestBetIdx], 10) || 0) : 0;
+    const secRestAfter = secRestAfterIdx >= 0 ? Math.max(0, parseInt(cols[secRestAfterIdx], 10) || 0) : 0;
     const ivType = typeIdx >= 0 ? (cols[typeIdx] || '').trim() : 'work';
     const dur = durationIdx >= 0 ? (Number(cols[durationIdx]) || 30) : 30;
     const unit = unitIdx >= 0 && ['seconds', 'minutes'].includes(cols[unitIdx]?.trim()) ? cols[unitIdx].trim() : 'seconds';
     const ivDesc = descIdx >= 0 ? (cols[descIdx] || '').trim() : '';
+    const ivNotes = notesIdx >= 0 ? (cols[notesIdx] || '').trim() : '';
+    const ivRepeatTarget = repeatTargetIdx >= 0 ? (cols[repeatTargetIdx] || '').trim() : '';
     
     let images = [];
     if (imagesIdx >= 0 && cols[imagesIdx]) {
@@ -207,6 +253,8 @@ export function parseRoutineFromCSV(csvText) {
       unit,
       type: ivType || 'work',
       description: ivDesc,
+      notes: ivNotes,
+      repeatTarget: ivRepeatTarget,
       images
     };
 
@@ -222,6 +270,9 @@ export function parseRoutineFromCSV(csvText) {
           itemType: 'section',
           name: sL1,
           description: '',
+          repetitions: !sL2 ? secReps : 1,
+          restBetweenRepsSec: !sL2 ? secRestBetween : 0,
+          restAfterSectionSec: !sL2 ? secRestAfter : 0,
           items: []
         };
         l1Map.set(sL1, secL1);
@@ -276,6 +327,8 @@ export function parseRoutineFromCSV(csvText) {
     name: routineName || 'Imported Routine',
     description: routineDescription || '',
     activity: activity || null,
+    difficulty,
+    tags,
     items,
     schedule: null
   };

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { useConfig } from '../contexts/ConfigContext';
 
 const DAYS = [
   { key: 'mon', label: 'Mon' },
@@ -7,20 +8,37 @@ const DAYS = [
   { key: 'thu', label: 'Thu' },
   { key: 'fri', label: 'Fri' },
   { key: 'sat', label: 'Sat' },
-  { key: 'sun', label: 'Sun' },
+  { key: 'sun', label: 'Sun' }
 ];
 
 export default function ScheduleSection({ schedule, onChange }) {
+  const { t } = useConfig();
   const [expanded, setExpanded] = useState(Boolean(schedule?.daysOfWeek?.length));
 
   const days = schedule?.daysOfWeek || [];
   const timeOfDay = schedule?.timeOfDay || '';
   const startDate = schedule?.startDate || '';
   const endDate = schedule?.endDate || '';
+  const isActive = schedule?.isActive !== false;
+  const reminderEnabled = Boolean(schedule?.reminderEnabled);
+  const reminderMinutesBefore = schedule?.reminderMinutesBefore ?? 15;
+  const timezone =
+    schedule?.timezone ||
+    (typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : 'UTC');
 
   const update = (patch) => {
-    const next = { daysOfWeek: days, timeOfDay, startDate, endDate, ...schedule, ...patch };
-    // If everything is empty, set schedule to null
+    const next = {
+      daysOfWeek: days,
+      timeOfDay,
+      startDate,
+      endDate,
+      isActive,
+      reminderEnabled,
+      reminderMinutesBefore,
+      timezone,
+      ...schedule,
+      ...patch
+    };
     if (!next.daysOfWeek?.length && !next.timeOfDay && !next.startDate && !next.endDate) {
       onChange(null);
     } else {
@@ -35,7 +53,6 @@ export default function ScheduleSection({ schedule, onChange }) {
 
   const handleToggle = () => {
     if (expanded) {
-      // Collapse = clear schedule
       onChange(null);
       setExpanded(false);
     } else {
@@ -46,14 +63,28 @@ export default function ScheduleSection({ schedule, onChange }) {
   return (
     <div className="schedule-section">
       <div className="schedule-header" onClick={handleToggle}>
-        <h3>📅 Schedule (Optional)</h3>
+        <h3>📅 {t('Schedule.OptionalTitle') || 'Schedule (Optional)'}</h3>
         <span className="schedule-toggle">{expanded ? '— Hide' : '+ Show'}</span>
       </div>
 
       {expanded && (
         <div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '.9rem', fontWeight: 600 }}>
+              <input
+                type="checkbox"
+                checked={isActive}
+                onChange={(e) => update({ isActive: e.target.checked })}
+              />
+              <span>{t('Schedule.IsActive') || 'Schedule active'}</span>
+            </label>
+            <span style={{ fontSize: '.78rem', color: 'var(--text-3)' }}>
+              🌐 {timezone}
+            </span>
+          </div>
+
           <div className="form-group">
-            <label className="form-label">Days of Week</label>
+            <label className="form-label">{t('Schedule.DaysOfWeek') || 'Days of Week'}</label>
             <div className="day-picker">
               {DAYS.map((d) => (
                 <button
@@ -70,7 +101,7 @@ export default function ScheduleSection({ schedule, onChange }) {
 
           <div className="form-row-3">
             <div className="form-group">
-              <label className="form-label" htmlFor="sched-time">Time of Day</label>
+              <label className="form-label" htmlFor="sched-time">{t('Schedule.TimeOfDay') || 'Time of Day'}</label>
               <input
                 id="sched-time"
                 className="form-input"
@@ -80,7 +111,7 @@ export default function ScheduleSection({ schedule, onChange }) {
               />
             </div>
             <div className="form-group">
-              <label className="form-label" htmlFor="sched-start">Start Date</label>
+              <label className="form-label" htmlFor="sched-start">{t('Schedule.StartDate') || 'Start Date'}</label>
               <input
                 id="sched-start"
                 className="form-input"
@@ -90,7 +121,7 @@ export default function ScheduleSection({ schedule, onChange }) {
               />
             </div>
             <div className="form-group">
-              <label className="form-label" htmlFor="sched-end">End Date</label>
+              <label className="form-label" htmlFor="sched-end">{t('Schedule.EndDate') || 'End Date'}</label>
               <input
                 id="sched-end"
                 className="form-input"
@@ -99,6 +130,31 @@ export default function ScheduleSection({ schedule, onChange }) {
                 onChange={(e) => update({ endDate: e.target.value })}
               />
             </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap', marginTop: 6 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '.88rem' }}>
+              <input
+                type="checkbox"
+                checked={reminderEnabled}
+                onChange={(e) => update({ reminderEnabled: e.target.checked })}
+              />
+              <span>🔔 {t('Schedule.EnableReminder') || 'Reminder notification'}</span>
+            </label>
+            {reminderEnabled && (
+              <select
+                className="form-select"
+                style={{ width: 170, fontSize: '.85rem' }}
+                value={reminderMinutesBefore}
+                onChange={(e) => update({ reminderMinutesBefore: Number(e.target.value) })}
+              >
+                <option value={0}>{t('Schedule.AtStartTime') || 'At start time'}</option>
+                <option value={10}>10 min {t('Schedule.Before') || 'before'}</option>
+                <option value={15}>15 min {t('Schedule.Before') || 'before'}</option>
+                <option value={30}>30 min {t('Schedule.Before') || 'before'}</option>
+                <option value={60}>1h {t('Schedule.Before') || 'before'}</option>
+              </select>
+            )}
           </div>
         </div>
       )}

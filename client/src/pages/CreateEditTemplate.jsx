@@ -13,6 +13,7 @@ import IntervalListEditor from '../components/IntervalListEditor';
 import IntervalFormModal from '../components/IntervalFormModal';
 import SectionTemplatePickerModal from '../components/SectionTemplatePickerModal';
 import EditorStickyBar from '../components/EditorStickyBar';
+import { TEMPLATE_CATEGORIES } from '../components/SaveSectionTemplateModal';
 import { getRoutineStats, normalizeItems, calculateSubtreeDepth } from '../utils/routineCalculations';
 
 const createId = () =>
@@ -46,6 +47,7 @@ export default function CreateEditTemplate({ showToast }) {
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState('');
   const [description, setDescription] = useState('');
+  const [category, setCategory] = useState('general');
   const [items, setItems] = useState([]);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(isEdit);
@@ -92,6 +94,7 @@ export default function CreateEditTemplate({ showToast }) {
       .then((tpl) => {
         setName(tpl.name || '');
         setDescription(tpl.description || '');
+        setCategory(tpl.category || 'general');
         setItems(normalizeItems(tpl.items || []));
       })
       .catch(() => {
@@ -288,7 +291,37 @@ export default function CreateEditTemplate({ showToast }) {
     });
   };
 
+  const handleUpdateSectionProps = (path, patch) => {
+    mutateTree((tree) => {
+      if (!path || path.length === 0) return;
+      let current = tree;
+      for (let i = 0; i < path.length - 1; i++) {
+        current = current[path[i]]?.items;
+        if (!current) return;
+      }
+      const targetSec = current[path[path.length - 1]];
+      if (targetSec && targetSec.itemType === 'section') {
+        Object.assign(targetSec, patch);
+      }
+    });
+  };
+
   const handleReorder = (newItems) => setItems(newItems);
+
+  const handleReorderAtPath = (path, newChildren) => {
+    mutateTree((tree) => {
+      if (!path || path.length === 0) return;
+      let current = tree;
+      for (let i = 0; i < path.length - 1; i++) {
+        current = current[path[i]]?.items;
+        if (!current) return;
+      }
+      const targetSec = current[path[path.length - 1]];
+      if (targetSec && targetSec.itemType === 'section') {
+        targetSec.items = newChildren;
+      }
+    });
+  };
 
   // ── Template Insertion ────────────────────────────
   const handleOpenPickerModal = (path = null, depth = 0) => {
@@ -309,6 +342,9 @@ export default function CreateEditTemplate({ showToast }) {
       itemType: 'section',
       name: template.name || 'Section',
       description: template.description || '',
+      repetitions: Math.max(1, parseInt(template.repetitions, 10) || 1),
+      restBetweenRepsSec: Math.max(0, parseInt(template.restBetweenRepsSec, 10) || 0),
+      restAfterSectionSec: Math.max(0, parseInt(template.restAfterSectionSec, 10) || 0),
       items: (template.items || []).map(cloneSubtreeWithNewIds)
     };
 
@@ -342,6 +378,7 @@ export default function CreateEditTemplate({ showToast }) {
       const body = {
         name: name.trim(),
         description: description.trim(),
+        category,
         items
       };
       if (isEdit) {
@@ -404,6 +441,24 @@ export default function CreateEditTemplate({ showToast }) {
       </div>
 
       <div className="form-group">
+        <label className="form-label" htmlFor="template-category-editor">
+          {t('TemplateModal.Category') || 'Category'}
+        </label>
+        <select
+          id="template-category-editor"
+          className="form-select"
+          value={category}
+          onChange={(e) => setCategory(e.target.value)}
+        >
+          {TEMPLATE_CATEGORIES.map((cat) => (
+            <option key={cat} value={cat}>
+              {cat.charAt(0).toUpperCase() + cat.slice(1)}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="form-group">
         <label className="form-label" htmlFor="template-description">
           {t('TemplateModal.Description') || 'Description (Optional)'}
         </label>
@@ -463,10 +518,12 @@ export default function CreateEditTemplate({ showToast }) {
         <IntervalListEditor
           items={items}
           onReorder={handleReorder}
+          onReorderAtPath={handleReorderAtPath}
           onEditInterval={openEditInterval}
           onDeleteInterval={handleDeleteIntervals}
           onDuplicateInterval={handleDuplicateInterval}
           onUpdateSectionName={handleUpdateSectionName}
+          onUpdateSectionProps={handleUpdateSectionProps}
           onDuplicateSection={handleDuplicateSection}
           onDeleteSection={handleDeleteSection}
           onSaveSectionAsTemplate={() => {}}

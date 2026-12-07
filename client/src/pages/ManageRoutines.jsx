@@ -2,6 +2,8 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   getRoutines,
+  getSessions,
+  updateRoutine,
   duplicateRoutine,
   bulkDeleteRoutines,
   getSectionTemplates,
@@ -11,6 +13,14 @@ import {
 } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
 import { getRoutineStats, calculateSubtreeDepth, calculateSectionDuration, formatDuration } from '../utils/routineCalculations';
+import ShareRoutineModal from '../components/ShareRoutineModal';
+import ImportRoutineModal from '../components/ImportRoutineModal';
+import {
+  buildAllRoutinesExportPackage,
+  buildTemplatesExportPackage,
+  buildFullBackupPackage,
+  downloadTextFile
+} from '../utils/routineTransfer';
 
 const DAY_LABELS = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
 const DAY_ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -46,7 +56,7 @@ function getNextOccurrence(schedule) {
 export default function ManageRoutines({ showToast }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const { t } = useConfig();
+  const { t, config } = useConfig();
 
   const activeTab = searchParams.get('tab') === 'templates' ? 'templates' : 'routines';
 
@@ -54,8 +64,12 @@ export default function ManageRoutines({ showToast }) {
   const [templates, setTemplates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [routineFilter, setRoutineFilter] = useState('all'); // 'all' | 'favorites' | 'imported'
+  const [templateCategory, setTemplateCategory] = useState('all');
   const [selected, setSelected] = useState(new Set());
-  const [confirmDelete, setConfirmDelete] = useState(null); // null | { type: 'routine'|'template', mode: 'single'|'bulk', id?: string }
+  const [confirmDelete, setConfirmDelete] = useState(null);
+  const [shareTarget, setShareTarget] = useState(null);
+  const [importOpen, setImportOpen] = useState(false);
 
   const loadData = useCallback(() => {
     setLoading(true);
@@ -80,18 +94,57 @@ export default function ManageRoutines({ showToast }) {
   };
 
   // ── Routines Filtering & Selection ────────────────
-  const filteredRoutines = search
-    ? routines.filter((r) => r.name.toLowerCase().includes(search.toLowerCase()))
-    : routines;
+  const filteredRoutines = routines.filter((r) => {
+    if (routineFilter === 'favorites' && !r.isFavorite) return false;
+    if (routineFilter === 'imported' && !r.imported) return false;
+    if (search) {
+      const q = search.toLowerCase();
+      if (!r.name.toLowerCase().includes(q) && !(r.description || '').toLowerCase().includes(q)) {
+        return false;
+      }
+    }
+    return true;
+  });
+
+  const handleExportAllRoutines = () => {
+    const pkg = buildAllRoutinesExportPackage(routines);
+    downloadTextFile(JSON.stringify(pkg, null, 2), 'jsctrainer_routines.json');
+    showToast(t('Export.RoutinesSuccess') || 'All routines exported!', 'success');
+  };
+
+  const handleExportTemplates = () => {
+    const pkg = buildTemplatesExportPackage(templates);
+    downloadTextFile(JSON.stringify(pkg, null, 2), 'jsctrainer_templates.json');
+    showToast(t('Export.TemplatesSuccess') || 'Templates exported!', 'success');
+  };
+
+  const handleExportFullBackup = async () => {
+    const sessions = await getSessions().catch(() => []);
+    const pkg = buildFullBackupPackage({ routines, sectionTemplates: templates, sessions, config });
+    downloadTextFile(JSON.stringify(pkg, null, 2), `jsctrainer_backup_${new Date().toISOString().slice(0, 10)}.json`);
+    showToast(t('Export.BackupSuccess') || 'Full backup downloaded!', 'success');
+  };
 
   // ── Templates Filtering & Selection ───────────────
-  const filteredTemplates = search
-    ? templates.filter(
-        (tpl) =>
-          tpl.name.toLowerCase().includes(search.toLowerCase()) ||
-          (tpl.description || '').toLowerCase().includes(search.toLowerCase())
-      )
-    : templates;
+  const templateCategories = ['all', ...new Set(templates.map((tpl) => tpl.category || 'general'))];
+
+  const filteredTemplates = templates.filter((tpl) => {
+    const matchesCat = templateCategory === 'all' || (tpl.category || 'general') === templateCategory;
+    const matchesSearch =
+      !search ||
+      tpl.name.toLowerCase().includes(search.toLowerCase()) ||
+      (tpl.description || '').toLowerCase().includes(search.toLowerCase());
+    return matchesCat && matchesSearch;
+  });
+
+  const handleToggleFavorite = async (routine) => {
+    try {
+      await updateRoutine(routine.id, { ...routine, isFavorite: !routine.isFavorite });
+      setRoutines((prev) => prev.map((r) => (r.id === routine.id ? { ...r, isFavorite: !r.isFavorite } : r)));
+    } catch (err) {
+      showToast(err.message, 'error');
+    }
+  };
 
   const currentListLength = activeTab === 'routines' ? filteredRoutines.length : filteredTemplates.length;
 
@@ -164,13 +217,24 @@ export default function ManageRoutines({ showToast }) {
           <h1 className="page-title">{t('Manage.Title')}</h1>
           <p className="page-subtitle">{t('Manage.Subtitle')}</p>
         </div>
-        {activeTab === 'routines' ? (
-          <Link to="/create" className="btn btn-primary">{t('Manage.CreateNew')}</Link>
-        ) : (
-          <Link to="/templates/create" className="btn btn-primary">
-            + {t('TemplateEditor.CreateTitle') || 'New Template'}
-          </Link>
-        )}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setImportOpen(true)}>
+            📥 {t('CreateEdit.Import')}
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={handleExportAllRoutines} disabled={routines.length === 0}>
+            📤 {t('Export.AllRoutines') || 'Export All'}
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={handleExportFullBackup}>
+            💾 {t('Export.FullBackup') || 'Backup'}
+          </button>
+          {activeTab === 'routines' ? (
+            <Link to="/create" className="btn btn-primary">{t('Manage.CreateNew')}</Link>
+          ) : (
+            <Link to="/templates/create" className="btn btn-primary">
+              {t('TemplateEditor.CreateTitle') || 'New Template'}
+            </Link>
+          )}
+        </div>
       </div>
 
       {/* Tabs Header */}
@@ -196,7 +260,7 @@ export default function ManageRoutines({ showToast }) {
         <>
           {!loading && routines.length > 0 && (
             <>
-              <div className="actions-bar">
+              <div className="actions-bar" style={{ flexWrap: 'wrap', gap: 10 }}>
                 <input
                   className="form-input search-bar"
                   type="text"
@@ -204,6 +268,22 @@ export default function ManageRoutines({ showToast }) {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  {[
+                    { id: 'all', label: t('Common.All') || 'All' },
+                    { id: 'favorites', label: `★ ${t('CreateEdit.Favorite') || 'Favorites'}` },
+                    { id: 'imported', label: `📥 ${t('Manage.Imported') || 'Imported'}` }
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`period-pill ${routineFilter === f.id ? 'active' : ''}`}
+                      onClick={() => setRoutineFilter(f.id)}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
                 {selected.size > 0 && (
                   <button
                     className="btn btn-danger btn-sm"
@@ -241,7 +321,21 @@ export default function ManageRoutines({ showToast }) {
                         />
                       </div>
                       <div className="routine-row-info">
-                        <div className="routine-row-name">{r.name}</div>
+                        <div className="routine-row-name" style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            style={{ padding: '2px 5px', fontSize: '0.95rem' }}
+                            onClick={() => handleToggleFavorite(r)}
+                            title={t('CreateEdit.Favorite') || 'Favorite'}
+                          >
+                            {r.isFavorite ? '★' : '☆'}
+                          </button>
+                          <span>{r.name}</span>
+                          {r.difficulty && (
+                            <span className="section-level-badge" style={{ textTransform: 'capitalize' }}>{r.difficulty}</span>
+                          )}
+                        </div>
                         <div className="routine-row-meta">
                           {r.activity && <span style={{ color: 'var(--primary)', fontWeight: 500 }}>{r.activity}</span>}
                           <span>⏱ {stats.formattedDuration}</span>
@@ -260,6 +354,8 @@ export default function ManageRoutines({ showToast }) {
                         </div>
                       </div>
                       <div className="routine-row-actions">
+                        <button className="icon-btn" title={t('PlayToday.Start')} onClick={() => navigate(`/playback/${r.id}`)}>▶</button>
+                        <button className="icon-btn" title={t('Share.Title') || 'Share'} onClick={() => setShareTarget(r)}>🔗</button>
                         <button className="icon-btn" title={t('Manage.Edit')} onClick={() => navigate(`/edit/${r.id}`)}>✏️</button>
                         <button className="icon-btn" title={t('Manage.Duplicate')} onClick={() => handleDuplicateRoutine(r.id)}>📋</button>
                         <button
@@ -304,6 +400,23 @@ export default function ManageRoutines({ showToast }) {
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
+                <button type="button" className="btn btn-ghost btn-sm" onClick={handleExportTemplates} disabled={templates.length === 0}>
+                  📤 {t('Export.Templates') || 'Export Templates'}
+                </button>
+                {templateCategories.length > 2 && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {templateCategories.map((cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        className={`period-pill ${templateCategory === cat ? 'active' : ''}`}
+                        onClick={() => setTemplateCategory(cat)}
+                      >
+                        {cat === 'all' ? (t('Common.All') || 'All') : cat.charAt(0).toUpperCase() + cat.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 {selected.size > 0 && (
                   <button
                     className="btn btn-danger btn-sm"
@@ -425,7 +538,7 @@ export default function ManageRoutines({ showToast }) {
               <div className="empty-icon">📁</div>
               <p>{t('TemplateEditor.NoTemplates') || 'No section templates found. Create your first one!'}</p>
               <Link to="/templates/create" className="btn btn-primary">
-                + {t('TemplateEditor.CreateTitle') || 'Create Section Template'}
+                {t('TemplateEditor.CreateTitle') || 'Create Section Template'}
               </Link>
             </div>
           )}
@@ -458,6 +571,22 @@ export default function ManageRoutines({ showToast }) {
             </div>
           </div>
         </div>
+      )}
+      {shareTarget && (
+        <ShareRoutineModal
+          routine={shareTarget}
+          onClose={() => setShareTarget(null)}
+          showToast={showToast}
+        />
+      )}
+
+      {importOpen && (
+        <ImportRoutineModal
+          existingRoutines={routines}
+          onImported={loadData}
+          onClose={() => setImportOpen(false)}
+          showToast={showToast}
+        />
       )}
     </div>
   );
