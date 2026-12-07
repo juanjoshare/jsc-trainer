@@ -1,12 +1,15 @@
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   getRoutine,
+  getRoutines,
   createRoutine,
   updateRoutine,
   checkName,
   getSectionTemplates,
   saveSectionAsTemplate,
+  updateSectionTemplate,
+  propagateTemplateToRoutines,
   deleteSectionTemplate
 } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
@@ -17,6 +20,15 @@ import SectionTemplatePickerModal from '../components/SectionTemplatePickerModal
 import ScheduleSection from '../components/ScheduleSection';
 import EditorStickyBar from '../components/EditorStickyBar';
 import { getRoutineStats, normalizeItems, calculateSubtreeDepth, validateRoutineStructure } from '../utils/routineCalculations';
+import {
+  collectLinkedSections,
+  areSectionStructuresEqual,
+  findRoutinesUsingTemplate,
+  unlinkSectionAtPath,
+  unlinkTemplateIdInTree,
+  applyTemplateToRoutineTree,
+  buildTemplatePayloadFromSection
+} from '../utils/templateLinking';
 import { exportRoutineToCSV, parseRoutineFromCSV } from '../utils/csvRoutineHelper';
 import { compressImageFile } from '../utils/imageCompressor';
 
@@ -69,11 +81,32 @@ export default function CreateEditRoutine({ showToast }) {
 
   // Templates state
   const [templates, setTemplates] = useState([]);
+  const [allRoutines, setAllRoutines] = useState([]);
   const [saveTemplateModalOpen, setSaveTemplateModalOpen] = useState(false);
   const [sectionToSave, setSectionToSave] = useState(null);
   const [pickerModalOpen, setPickerModalOpen] = useState(false);
   const [pickerTargetPath, setPickerTargetPath] = useState(null); // null = root, or array of indices
   const [pickerTargetDepth, setPickerTargetDepth] = useState(0); // 0 = root, 1 = inside L1, 2 = inside L2
+  const [unlinkModal, setUnlinkModal] = useState(null);
+  const [linkDecisionModal, setLinkDecisionModal] = useState(null);
+
+  const templatesById = useMemo(() => {
+    const map = {};
+    templates.forEach((tpl) => {
+      if (tpl?.id) map[tpl.id] = tpl;
+    });
+    return map;
+  }, [templates]);
+
+  const linkedCountsByTemplateId = useMemo(() => {
+    const counts = {};
+    templates.forEach((tpl) => {
+      if (tpl?.id) {
+        counts[tpl.id] = findRoutinesUsingTemplate(allRoutines, tpl.id).length;
+      }
+    });
+    return counts;
+  }, [templates, allRoutines]);
 
   // Modal state for Intervals
   const [modalOpen, setModalOpen] = useState(false);
@@ -105,6 +138,10 @@ export default function CreateEditRoutine({ showToast }) {
     getSectionTemplates()
       .then(setTemplates)
       .catch((err) => console.error('Failed to load templates:', err));
+
+    getRoutines()
+      .then(setAllRoutines)
+      .catch((err) => console.error('Failed to load routines:', err));
 
     if (!isEdit) return;
     setLoading(true);
@@ -410,6 +447,8 @@ export default function CreateEditRoutine({ showToast }) {
       repetitions: Math.max(1, parseInt(template.repetitions, 10) || 1),
       restBetweenRepsSec: Math.max(0, parseInt(template.restBetweenRepsSec, 10) || 0),
       restAfterSectionSec: Math.max(0, parseInt(template.restAfterSectionSec, 10) || 0),
+      sourceTemplateId: template.id,
+      sourceTemplateVersion: Number(template.version) || 1,
       items: (template.items || []).map(cloneSubtreeWithNewIds)
     };
 
@@ -430,12 +469,30 @@ export default function CreateEditRoutine({ showToast }) {
   const handleDeleteTemplate = async (tplId) => {
     try {
       await deleteSectionTemplate(tplId);
+      setItems((prev) => unlinkTemplateIdInTree(prev, tplId).items);
       showToast(t('Toast.SuccessTemplateDeleted') || 'Template deleted.', 'success');
-      const updated = await getSectionTemplates();
-      setTemplates(updated);
+      const [updatedTpls, updatedRoutines] = await Promise.all([getSectionTemplates(), getRoutines()]);
+      setTemplates(updatedTpls);
+      setAllRoutines(updatedRoutines);
     } catch (err) {
       showToast(err.message, 'error');
     }
+  };
+
+  const handleRequestUnlinkSection = (path, section) => {
+    const tpl = templatesById[section.sourceTemplateId];
+    setUnlinkModal({
+      path,
+      sectionName: section.name || 'Section',
+      templateName: tpl?.name || section.name || ''
+    });
+  };
+
+  const handleConfirmUnlinkSection = () => {
+    if (!unlinkModal) return;
+    setItems((prev) => unlinkSectionAtPath(prev, unlinkModal.path));
+    setUnlinkModal(null);
+    showToast(t('TemplateLink.UnlinkedSuccess') || 'Section unlinked from template.', 'info');
   };
 
   // ── Import / Export (JSON & CSV) ──────────────────
@@ -536,6 +593,54 @@ export default function CreateEditRoutine({ showToast }) {
     }
   };
 
+  const executeSaveRoutine = async (baseBody, decisions = []) => {
+    setSaving(true);
+    try {
+      let workingItems = baseBody.items;
+
+      // 1. Apply any explicit "unlink" decisions first so detached blocks stay untouched
+      for (const dec of decisions) {
+        if (dec.choice === 'unlink') {
+          workingItems = unlinkSectionAtPath(workingItems, dec.path);
+        }
+      }
+
+      // 2. Propagate any modified templates and update remaining linked blocks
+      for (const dec of decisions) {
+        if (dec.choice === 'propagate') {
+          const payload = buildTemplatePayloadFromSection(dec.section, dec.template);
+          const updatedTpl = await updateSectionTemplate(dec.template.id, {
+            ...payload,
+            propagateToRoutines: false
+          });
+          await propagateTemplateToRoutines(updatedTpl, {
+            excludeRoutineId: isEdit ? id : null,
+            skipSync: true
+          });
+          workingItems = applyTemplateToRoutineTree(workingItems, updatedTpl).items;
+        }
+      }
+
+      const finalBody = {
+        ...baseBody,
+        items: workingItems
+      };
+
+      if (isEdit) {
+        await updateRoutine(id, finalBody);
+        showToast(t('Toast.SuccessRoutineUpdated'), 'success');
+      } else {
+        await createRoutine(finalBody);
+        showToast(t('Toast.SuccessRoutineCreated'), 'success');
+      }
+      navigate('/manage');
+    } catch (err) {
+      showToast(err.message, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   // Save
   const handleSave = async () => {
     if (!name.trim()) {
@@ -554,33 +659,51 @@ export default function CreateEditRoutine({ showToast }) {
       return;
     }
 
-    setSaving(true);
-    try {
-      const body = {
-        name: name.trim(),
-        description: description.trim(),
-        activity,
-        difficulty,
-        tags,
-        isFavorite,
-        visibility,
-        coverImage,
-        items,
-        schedule
-      };
-      if (isEdit) {
-        await updateRoutine(id, body);
-        showToast(t('Toast.SuccessRoutineUpdated'), 'success');
-      } else {
-        await createRoutine(body);
-        showToast(t('Toast.SuccessRoutineCreated'), 'success');
+    const baseBody = {
+      name: name.trim(),
+      description: description.trim(),
+      activity,
+      difficulty,
+      tags,
+      isFavorite,
+      visibility,
+      coverImage,
+      items,
+      schedule
+    };
+
+    // Detect any linked sections whose structure changed compared to their source template
+    const linkedSections = collectLinkedSections(items);
+    const modifiedLinked = [];
+    for (const ls of linkedSections) {
+      const tpl = templatesById[ls.templateId];
+      if (!tpl) continue;
+      if (!areSectionStructuresEqual(ls.section, tpl)) {
+        modifiedLinked.push({ ls, tpl });
       }
-      navigate('/manage');
-    } catch (err) {
-      showToast(err.message, 'error');
-    } finally {
-      setSaving(false);
     }
+
+    if (modifiedLinked.length > 0) {
+      try {
+        const latestRoutines = await getRoutines();
+        setAllRoutines(latestRoutines);
+        const changes = modifiedLinked.map(({ ls, tpl }) => ({
+          path: ls.path,
+          pathKey: ls.path.join('.'),
+          section: ls.section,
+          template: tpl,
+          otherRoutines: findRoutinesUsingTemplate(latestRoutines, tpl.id, isEdit ? id : null),
+          choice: 'propagate'
+        }));
+        setLinkDecisionModal({ baseBody, changes });
+        return;
+      } catch (err) {
+        showToast(err.message, 'error');
+        return;
+      }
+    }
+
+    await executeSaveRoutine(baseBody, []);
   };
 
   if (loading) {
@@ -830,6 +953,8 @@ export default function CreateEditRoutine({ showToast }) {
         {/* List Editor */}
         <IntervalListEditor
           items={items}
+          templatesById={templatesById}
+          onRequestUnlinkSection={handleRequestUnlinkSection}
           onReorder={handleReorder}
           onReorderAtPath={handleReorderAtPath}
           onEditInterval={openEditInterval}
@@ -888,11 +1013,146 @@ export default function CreateEditRoutine({ showToast }) {
       {pickerModalOpen && (
         <SectionTemplatePickerModal
           templates={templates}
+          linkedCounts={linkedCountsByTemplateId}
           targetDepth={pickerTargetDepth}
           onSelectTemplate={handleInsertTemplate}
           onDeleteTemplate={handleDeleteTemplate}
           onClose={() => setPickerModalOpen(false)}
         />
+      )}
+
+      {/* Quick Unlink Section Confirmation Modal */}
+      {unlinkModal && (
+        <div className="modal-overlay" onClick={() => setUnlinkModal(null)}>
+          <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">🔓 {t('TemplateLink.UnlinkTitle') || 'Unlink Section from Template?'}</h3>
+              <button type="button" className="modal-close" onClick={() => setUnlinkModal(null)}>✕</button>
+            </div>
+            <div className="modal-body">
+              <p className="confirm-text">
+                {t('TemplateLink.UnlinkBody', { section: unlinkModal.sectionName, template: unlinkModal.templateName }) ||
+                  `Section "${unlinkModal.sectionName}" will be permanently detached from template "${unlinkModal.templateName}". Future template edits will not update this block.`}
+              </p>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-ghost" onClick={() => setUnlinkModal(null)}>
+                {t('CreateEdit.Cancel')}
+              </button>
+              <button type="button" className="btn btn-danger" onClick={handleConfirmUnlinkSection}>
+                🔓 {t('TemplateLink.UnlinkConfirm') || 'Unlink Permanently'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Routine Save Linked-Sections Decision Modal */}
+      {linkDecisionModal && (
+        <div className="modal-overlay" onClick={() => setLinkDecisionModal(null)}>
+          <div className="modal modal-lg" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <div>
+                <h3 className="modal-title">🔗 {t('TemplateLink.SaveDecisionTitle') || 'Modified Linked Section Templates'}</h3>
+                <p className="modal-subtitle" style={{ fontSize: '0.85rem', color: 'var(--text-3)', marginTop: 4 }}>
+                  {t('TemplateLink.SaveDecisionSubtitle') ||
+                    'You modified one or more sections linked to a template. Choose how each block should be saved:'}
+                </p>
+              </div>
+              <button type="button" className="modal-close" onClick={() => setLinkDecisionModal(null)}>✕</button>
+            </div>
+            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12, maxHeight: '60vh', overflowY: 'auto' }}>
+              {linkDecisionModal.changes.map((chg) => (
+                <div
+                  key={chg.pathKey}
+                  style={{
+                    border: '1px solid var(--border)',
+                    borderRadius: 10,
+                    padding: 12,
+                    background: 'var(--surface-2)'
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                    <strong>🔗 {chg.section.name || chg.template.name}</strong>
+                    <span style={{ fontSize: '0.78rem', color: 'var(--text-3)' }}>
+                      {t('TemplateLink.SourceTemplateLabel') || 'Template'}: {chg.template.name}
+                    </span>
+                  </div>
+                  {chg.otherRoutines.length > 0 && (
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-2)', marginBottom: 10 }}>
+                      {t('TemplateLink.AlsoUsedIn', { count: chg.otherRoutines.length }) ||
+                        `Also used in ${chg.otherRoutines.length} other routine(s):`}{' '}
+                      <span style={{ color: 'var(--text-3)' }}>
+                        {chg.otherRoutines.map((r) => r.name).join(', ')}
+                      </span>
+                    </div>
+                  )}
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer', fontSize: '0.86rem' }}>
+                      <input
+                        type="radio"
+                        name={`link-choice-${chg.pathKey}`}
+                        checked={chg.choice === 'propagate'}
+                        onChange={() =>
+                          setLinkDecisionModal((prev) => ({
+                            ...prev,
+                            changes: prev.changes.map((c) =>
+                              c.pathKey === chg.pathKey ? { ...c, choice: 'propagate' } : c
+                            )
+                          }))
+                        }
+                      />
+                      <span>
+                        <strong>{t('TemplateLink.OptionPropagate') || 'Update template & propagate'}</strong> —{' '}
+                        <span style={{ color: 'var(--text-3)' }}>
+                          {t('TemplateLink.OptionPropagateDesc') || 'Update the source template and all linked routines.'}
+                        </span>
+                      </span>
+                    </label>
+                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer', fontSize: '0.86rem' }}>
+                      <input
+                        type="radio"
+                        name={`link-choice-${chg.pathKey}`}
+                        checked={chg.choice === 'unlink'}
+                        onChange={() =>
+                          setLinkDecisionModal((prev) => ({
+                            ...prev,
+                            changes: prev.changes.map((c) =>
+                              c.pathKey === chg.pathKey ? { ...c, choice: 'unlink' } : c
+                            )
+                          }))
+                        }
+                      />
+                      <span>
+                        <strong>{t('TemplateLink.OptionUnlink') || 'Edit only this routine & unlink permanently'}</strong> —{' '}
+                        <span style={{ color: 'var(--text-3)' }}>
+                          {t('TemplateLink.OptionUnlinkDesc') || 'Detach this block forever from the template and keep the template unchanged.'}
+                        </span>
+                      </span>
+                    </label>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-ghost" onClick={() => setLinkDecisionModal(null)}>
+                {t('CreateEdit.Cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={saving}
+                onClick={async () => {
+                  const payload = linkDecisionModal;
+                  setLinkDecisionModal(null);
+                  await executeSaveRoutine(payload.baseBody, payload.changes);
+                }}
+              >
+                ✓ {t('TemplateLink.ConfirmAndSave') || 'Confirm & Save'}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {/* Floating Sticky Action Bar for Easy Scrolling */}

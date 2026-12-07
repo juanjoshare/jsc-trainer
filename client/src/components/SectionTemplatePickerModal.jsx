@@ -4,6 +4,7 @@ import { calculateSectionDuration, formatDuration, calculateSubtreeDepth } from 
 
 export default function SectionTemplatePickerModal({
   templates = [],
+  linkedCounts = {},
   targetDepth = 0,
   onSelectTemplate,
   onDeleteTemplate,
@@ -210,7 +211,10 @@ export default function SectionTemplatePickerModal({
                       {confirmDeleteId === tpl.id ? (
                         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
                           <span style={{ fontSize: '0.8rem', color: 'var(--danger)' }}>
-                            {t('TemplateModal.DeleteConfirm')}
+                            {(linkedCounts[tpl.id] || 0) > 0
+                              ? (t('TemplateLink.PickerDeleteConfirmLinked', { count: linkedCounts[tpl.id] }) ||
+                                `Unlinks ${linkedCounts[tpl.id]} routine(s). Delete?`)
+                              : t('TemplateModal.DeleteConfirm')}
                           </span>
                           <button
                             type="button"

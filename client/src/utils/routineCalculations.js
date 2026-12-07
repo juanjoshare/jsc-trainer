@@ -74,6 +74,8 @@ export function normalizeItems(routineOrItems) {
         repetitions: Math.max(1, parseInt(item.repetitions, 10) || 1),
         restBetweenRepsSec: Math.max(0, parseInt(item.restBetweenRepsSec, 10) || 0),
         restAfterSectionSec: Math.max(0, parseInt(item.restAfterSectionSec, 10) || 0),
+        ...(item.sourceTemplateId ? { sourceTemplateId: item.sourceTemplateId } : {}),
+        ...(item.sourceTemplateVersion ? { sourceTemplateVersion: Number(item.sourceTemplateVersion) || 1 } : {}),
         items: normalizeItems(childRaw)
       };
     }

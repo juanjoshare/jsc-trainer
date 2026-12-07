@@ -115,6 +115,8 @@ function SortableStandaloneInterval({
 
 export default function IntervalListEditor({
   items = [],
+  templatesById = {},
+  onRequestUnlinkSection,
   onReorder,
   onReorderAtPath,
   onEditInterval,
@@ -191,6 +193,8 @@ export default function IntervalListEditor({
                     section={item}
                     path={[index]}
                     depth={1}
+                    templatesById={templatesById}
+                    onRequestUnlinkSection={onRequestUnlinkSection}
                     onUpdateSectionName={onUpdateSectionName}
                     onUpdateSectionProps={onUpdateSectionProps}
                     onDuplicateSection={onDuplicateSection}

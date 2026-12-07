@@ -5,6 +5,11 @@ import {
   createSyncStatusStore
 } from './utils/syncManager';
 import { LIBRARY_ROUTINES } from './data/routineLibrary';
+import {
+  findRoutinesUsingTemplate,
+  applyTemplateToRoutineTree,
+  unlinkTemplateIdInTree
+} from './utils/templateLinking';
 
 const AUTH_SESSION_KEY = 'rt_auth_session';
 const AUTH_USER_KEY = 'rt_auth_user';
@@ -298,6 +303,8 @@ export function normalizeTreeItems(rawItems) {
         repetitions: Math.max(1, Number(item.repetitions) || 1),
         restBetweenRepsSec: Math.max(0, Number(item.restBetweenRepsSec) || 0),
         restAfterSectionSec: Math.max(0, Number(item.restAfterSectionSec) || 0),
+        ...(item.sourceTemplateId ? { sourceTemplateId: item.sourceTemplateId } : {}),
+        ...(item.sourceTemplateVersion ? { sourceTemplateVersion: Number(item.sourceTemplateVersion) || 1 } : {}),
         items: normalizeTreeItems(childRaw)
       };
     }
@@ -907,6 +914,9 @@ export async function updateSectionTemplate(id, body) {
       name: body.name.trim(),
       description: body.description?.trim() || '',
       category: body.category || rawAll[idx].category || 'general',
+      repetitions: Math.max(1, parseInt(body.repetitions ?? rawAll[idx].repetitions, 10) || 1),
+      restBetweenRepsSec: Math.max(0, parseInt(body.restBetweenRepsSec ?? rawAll[idx].restBetweenRepsSec, 10) || 0),
+      restAfterSectionSec: Math.max(0, parseInt(body.restAfterSectionSec ?? rawAll[idx].restAfterSectionSec, 10) || 0),
       items: cloneTreeWithNewIds(items)
     },
     rawAll[idx]
@@ -914,8 +924,97 @@ export async function updateSectionTemplate(id, body) {
 
   setLocal(key, rawAll);
   markPendingChanges();
+  if (body.propagateToRoutines !== false) {
+    await propagateTemplateToRoutines(rawAll[idx], { skipSync: true });
+  }
   await syncNow({ forcePush: true, retryCount: 1 });
   return rawAll[idx];
+}
+
+export async function getRoutinesLinkedToTemplate(templateId, excludeRoutineId = null) {
+  const routines = await getRoutines();
+  return findRoutinesUsingTemplate(routines, templateId, excludeRoutineId);
+}
+
+export async function propagateTemplateToRoutines(updatedTemplate, { excludeRoutineId = null, skipSync = false } = {}) {
+  ensureData();
+  const rKey = getKey('routines');
+  const rawRoutines = getLocal(rKey, []);
+  const nowIso = new Date().toISOString();
+  let updatedCount = 0;
+
+  const nextRoutines = rawRoutines.map((r) => {
+    if (!r || r.deletedAt || r.id === excludeRoutineId) return r;
+    const rawItems = Array.isArray(r.items)
+      ? r.items
+      : Array.isArray(r.intervals)
+      ? r.intervals.map((iv) => ({ ...iv, itemType: 'interval' }))
+      : [];
+    const res = applyTemplateToRoutineTree(normalizeTreeItems(rawItems), updatedTemplate);
+    if (res.changedCount > 0) {
+      updatedCount += 1;
+      return stampEntity(
+        {
+          ...r,
+          items: res.items,
+          intervals: extractFlatIntervals(res.items)
+        },
+        r,
+        nowIso
+      );
+    }
+    return r;
+  });
+
+  if (updatedCount > 0) {
+    setLocal(rKey, nextRoutines);
+    markPendingChanges();
+    if (!skipSync) {
+      await syncNow({ forcePush: true, retryCount: 1 });
+    }
+  }
+  return { updatedCount };
+}
+
+export async function unlinkTemplateFromAllRoutines(templateIds, { skipSync = false } = {}) {
+  ensureData();
+  const rKey = getKey('routines');
+  const rawRoutines = getLocal(rKey, []);
+  const nowIso = new Date().toISOString();
+  const idSet = new Set(Array.isArray(templateIds) ? templateIds : [templateIds]);
+  let unlinkedRoutines = 0;
+
+  const nextRoutines = rawRoutines.map((r) => {
+    if (!r || r.deletedAt) return r;
+    const rawItems = Array.isArray(r.items)
+      ? r.items
+      : Array.isArray(r.intervals)
+      ? r.intervals.map((iv) => ({ ...iv, itemType: 'interval' }))
+      : [];
+    const res = unlinkTemplateIdInTree(normalizeTreeItems(rawItems), idSet);
+    if (res.unlinkedCount > 0) {
+      unlinkedRoutines += 1;
+      return stampEntity(
+        {
+          ...r,
+          items: res.items,
+          intervals: extractFlatIntervals(res.items)
+        },
+        r,
+        nowIso
+      );
+    }
+    return r;
+  });
+
+  if (unlinkedRoutines > 0) {
+    setLocal(rKey, nextRoutines);
+    markPendingChanges();
+    if (!skipSync) {
+      await syncNow({ forcePush: true, retryCount: 1 });
+    }
+  }
+  return { unlinkedRoutines };
 }
 
 export async function duplicateSectionTemplate(id) {
@@ -957,6 +1056,7 @@ export async function bulkDeleteSectionTemplates(ids) {
   );
   setLocal(key, rawAll);
   markPendingChanges();
+  await unlinkTemplateFromAllRoutines(ids, { skipSync: true });
   await syncNow({ forcePush: true, retryCount: 1 });
   return { success: true };
 }
@@ -988,6 +1088,9 @@ export async function saveSectionAsTemplate(body) {
     name: body.name.trim(),
     description: body.description?.trim() || '',
     category: body.category || 'general',
+    repetitions: Math.max(1, parseInt(body.repetitions, 10) || 1),
+    restBetweenRepsSec: Math.max(0, parseInt(body.restBetweenRepsSec, 10) || 0),
+    restAfterSectionSec: Math.max(0, parseInt(body.restAfterSectionSec, 10) || 0),
     items: cloneTreeWithNewIds(items)
   });
 

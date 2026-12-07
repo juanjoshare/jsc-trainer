@@ -6,7 +6,8 @@ import {
   updateSectionTemplate,
   getSectionTemplates,
   saveSectionAsTemplate,
-  deleteSectionTemplate
+  deleteSectionTemplate,
+  getRoutinesLinkedToTemplate
 } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
 import IntervalListEditor from '../components/IntervalListEditor';
@@ -48,9 +49,13 @@ export default function CreateEditTemplate({ showToast }) {
   const [nameError, setNameError] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState('general');
+  const [repetitions, setRepetitions] = useState(1);
+  const [restBetweenRepsSec, setRestBetweenRepsSec] = useState(0);
+  const [restAfterSectionSec, setRestAfterSectionSec] = useState(0);
   const [items, setItems] = useState([]);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(isEdit);
+  const [propagateModal, setPropagateModal] = useState(null); // null | { body, linkedRoutines }
 
   // Sub-templates picker state
   const [allTemplates, setAllTemplates] = useState([]);
@@ -95,6 +100,9 @@ export default function CreateEditTemplate({ showToast }) {
         setName(tpl.name || '');
         setDescription(tpl.description || '');
         setCategory(tpl.category || 'general');
+        setRepetitions(Math.max(1, parseInt(tpl.repetitions, 10) || 1));
+        setRestBetweenRepsSec(Math.max(0, parseInt(tpl.restBetweenRepsSec, 10) || 0));
+        setRestAfterSectionSec(Math.max(0, parseInt(tpl.restAfterSectionSec, 10) || 0));
         setItems(normalizeItems(tpl.items || []));
       })
       .catch(() => {
@@ -104,7 +112,17 @@ export default function CreateEditTemplate({ showToast }) {
       .finally(() => setLoading(false));
   }, [id, isEdit, navigate, showToast]);
 
-  const stats = getRoutineStats(items);
+  const stats = getRoutineStats([
+    {
+      id: id || 'tpl-preview',
+      itemType: 'section',
+      name: name || 'Template',
+      repetitions,
+      restBetweenRepsSec,
+      restAfterSectionSec,
+      items
+    }
+  ]);
 
   const mutateTree = (fn) => {
     setItems((prev) => {
@@ -362,27 +380,11 @@ export default function CreateEditTemplate({ showToast }) {
     showToast('Section template inserted!', 'success');
   };
 
-  // Save
-  const handleSave = async () => {
-    if (!name.trim()) {
-      setNameError(t('Toast.ErrorNameRequired') || 'Name is required.');
-      return;
-    }
-    if (stats.intervalCount === 0) {
-      showToast(t('Toast.ErrorNoIntervals') || 'Add at least one interval.', 'error');
-      return;
-    }
-
+  const executeSaveTemplate = async (body) => {
     setSaving(true);
     try {
-      const body = {
-        name: name.trim(),
-        description: description.trim(),
-        category,
-        items
-      };
       if (isEdit) {
-        await updateSectionTemplate(id, body);
+        await updateSectionTemplate(id, { ...body, propagateToRoutines: true });
         showToast(t('Toast.SuccessTemplateUpdated') || 'Section template updated!', 'success');
       } else {
         await createSectionTemplate(body);
@@ -394,6 +396,38 @@ export default function CreateEditTemplate({ showToast }) {
     } finally {
       setSaving(false);
     }
+  };
+
+  // Save
+  const handleSave = async () => {
+    if (!name.trim()) {
+      setNameError(t('Toast.ErrorNameRequired') || 'Name is required.');
+      return;
+    }
+    if (stats.intervalCount === 0) {
+      showToast(t('Toast.ErrorNoIntervals') || 'Add at least one interval.', 'error');
+      return;
+    }
+
+    const body = {
+      name: name.trim(),
+      description: description.trim(),
+      category,
+      repetitions: Math.max(1, parseInt(repetitions, 10) || 1),
+      restBetweenRepsSec: Math.max(0, parseInt(restBetweenRepsSec, 10) || 0),
+      restAfterSectionSec: Math.max(0, parseInt(restAfterSectionSec, 10) || 0),
+      items
+    };
+
+    if (isEdit) {
+      const linkedRoutines = await getRoutinesLinkedToTemplate(id).catch(() => []);
+      if (linkedRoutines.length > 0) {
+        setPropagateModal({ body, linkedRoutines });
+        return;
+      }
+    }
+
+    await executeSaveTemplate(body);
   };
 
   if (loading) {
@@ -470,6 +504,45 @@ export default function CreateEditTemplate({ showToast }) {
           placeholder={t('TemplateModal.DescriptionPlaceholder') || 'Notes about this section template...'}
           rows={3}
         />
+      </div>
+
+      <div className="form-row-3">
+        <div className="form-group">
+          <label className="form-label" htmlFor="tpl-reps">{t('Section.Repetitions') || 'Rounds'}</label>
+          <input
+            id="tpl-reps"
+            type="number"
+            min={1}
+            max={99}
+            className="form-input"
+            value={repetitions}
+            onChange={(e) => setRepetitions(Math.max(1, Math.min(99, parseInt(e.target.value, 10) || 1)))}
+          />
+        </div>
+        <div className="form-group">
+          <label className="form-label" htmlFor="tpl-rest-bet">{t('Section.RestBetweenReps') || 'Rest between rounds (s)'}</label>
+          <input
+            id="tpl-rest-bet"
+            type="number"
+            min={0}
+            max={3600}
+            className="form-input"
+            value={restBetweenRepsSec}
+            onChange={(e) => setRestBetweenRepsSec(Math.max(0, parseInt(e.target.value, 10) || 0))}
+          />
+        </div>
+        <div className="form-group">
+          <label className="form-label" htmlFor="tpl-rest-after">{t('Section.RestAfterBlock') || 'Rest after block (s)'}</label>
+          <input
+            id="tpl-rest-after"
+            type="number"
+            min={0}
+            max={3600}
+            className="form-input"
+            value={restAfterSectionSec}
+            onChange={(e) => setRestAfterSectionSec(Math.max(0, parseInt(e.target.value, 10) || 0))}
+          />
+        </div>
       </div>
 
       {/* Structure & Intervals Section */}
@@ -584,6 +657,48 @@ export default function CreateEditTemplate({ showToast }) {
         onAddBlankSection={handleAddBlankSection}
         onOpenTemplatePicker={() => handleOpenPickerModal(null, 0)}
       />
+
+      {/* Propagate Template Changes Confirmation Modal */}
+      {propagateModal && (
+        <div className="modal-overlay" onClick={() => setPropagateModal(null)}>
+          <div className="modal modal-md" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">🔗 {t('TemplateLink.PropagateTitle') || 'Propagate Template Changes?'}</h3>
+              <button type="button" className="modal-close" onClick={() => setPropagateModal(null)}>✕</button>
+            </div>
+            <div className="modal-body">
+              <p className="confirm-text" style={{ marginBottom: 12 }}>
+                {t('TemplateLink.PropagateBody', { count: propagateModal.linkedRoutines.length }) ||
+                  `This template is linked to ${propagateModal.linkedRoutines.length} routine(s). Saving will update the linked block inside all of them:`}
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 180, overflowY: 'auto' }}>
+                {propagateModal.linkedRoutines.map((r) => (
+                  <div key={r.id} className="routine-row" style={{ padding: '6px 12px', fontSize: '.88rem' }}>
+                    <span>📋 {r.name}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-ghost" onClick={() => setPropagateModal(null)}>
+                {t('CreateEdit.Cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={saving}
+                onClick={async () => {
+                  const body = propagateModal.body;
+                  setPropagateModal(null);
+                  await executeSaveTemplate(body);
+                }}
+              >
+                ✓ {t('TemplateLink.PropagateConfirm') || 'Propagate & Save'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { useConfig, DEFAULT_INTERVAL_TYPES, normalizeIntervalTypes } from '../contexts/ConfigContext';
 import { useAuth } from '../contexts/AuthContext';
-import { getSectionTemplates, deleteSectionTemplate } from '../api';
+import { getSectionTemplates, deleteSectionTemplate, getRoutinesLinkedToTemplate } from '../api';
 import { calculateSectionDuration, formatDuration } from '../utils/routineCalculations';
 import { SOUND_OPTIONS, playSoundByKey } from '../sounds';
 import { speakText } from '../utils/speechService';
@@ -135,6 +135,7 @@ export default function Config({ showToast }) {
   const [activities, setActivities] = useState(config?.activities || []);
   const [intervalTypes, setIntervalTypes] = useState(config?.intervalTypes || []);
   const [sectionTemplates, setSectionTemplates] = useState([]);
+  const [deleteTemplateModal, setDeleteTemplateModal] = useState(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -143,12 +144,18 @@ export default function Config({ showToast }) {
       .catch((err) => console.error('Failed to load templates in Config:', err));
   }, []);
 
+  const handleRequestDeleteSectionTemplate = async (tpl) => {
+    const linkedRoutines = await getRoutinesLinkedToTemplate(tpl.id).catch(() => []);
+    setDeleteTemplateModal({ tpl, linkedRoutines });
+  };
+
   const handleDeleteSectionTemplate = async (tplId) => {
     try {
       await deleteSectionTemplate(tplId);
       showToast(t('Toast.SuccessTemplateDeleted'), 'success');
       const updated = await getSectionTemplates();
       setSectionTemplates(updated);
+      setDeleteTemplateModal(null);
     } catch (err) {
       showToast(err.message, 'error');
     }
@@ -599,7 +606,7 @@ export default function Config({ showToast }) {
                     <button
                       className="icon-btn danger"
                       style={{ width: '42px', height: '42px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                      onClick={() => handleDeleteSectionTemplate(tpl.id)}
+                      onClick={() => handleRequestDeleteSectionTemplate(tpl)}
                       title="Delete Template"
                     >
                       🗑
@@ -667,6 +674,53 @@ export default function Config({ showToast }) {
           </button>
         </div>
       </div>
+
+      {deleteTemplateModal && (
+        <div className="modal-overlay" onClick={() => setDeleteTemplateModal(null)}>
+          <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h3 className="modal-title">{t('TemplateModal.DeleteConfirm') || 'Delete Template?'}</h3>
+              <button type="button" className="modal-close" onClick={() => setDeleteTemplateModal(null)}>✕</button>
+            </div>
+            <div className="modal-body">
+              <p className="confirm-text" style={{ marginBottom: deleteTemplateModal.linkedRoutines.length > 0 ? 12 : 0 }}>
+                {deleteTemplateModal.tpl.name}
+              </p>
+              {deleteTemplateModal.linkedRoutines.length > 0 && (
+                <div
+                  style={{
+                    padding: 10,
+                    borderRadius: 8,
+                    background: 'rgba(245, 158, 11, 0.12)',
+                    border: '1px solid rgba(245, 158, 11, 0.35)',
+                    fontSize: '0.84rem'
+                  }}
+                >
+                  <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                    ⚠️ {t('TemplateLink.DeleteLinkedWarning', { count: deleteTemplateModal.linkedRoutines.length }) ||
+                      `Linked to ${deleteTemplateModal.linkedRoutines.length} routine(s): they will be unlinked automatically while keeping their intervals.`}
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-3)' }}>
+                    {deleteTemplateModal.linkedRoutines.map((r) => r.name).join(', ')}
+                  </div>
+                </div>
+              )}
+            </div>
+            <div className="modal-footer">
+              <button type="button" className="btn btn-ghost" onClick={() => setDeleteTemplateModal(null)}>
+                {t('CreateEdit.Cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => handleDeleteSectionTemplate(deleteTemplateModal.tpl.id)}
+              >
+                {t('Manage.Delete')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {showDeleteAccountModal && (
         <div className="modal-overlay" onClick={() => setShowDeleteAccountModal(false)}>

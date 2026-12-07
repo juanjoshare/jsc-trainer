@@ -86,6 +86,8 @@ export default function SectionItemEditor({
   section,
   path = [],
   depth = 1,
+  templatesById = {},
+  onRequestUnlinkSection,
   onUpdateSectionName,
   onUpdateSectionProps,
   onDuplicateSection,
@@ -186,6 +188,15 @@ export default function SectionItemEditor({
           </button>
           <span className="section-icon">📁</span>
           <span className="section-level-badge">{levelLabel}</span>
+          {section.sourceTemplateId && (
+            <span
+              className="section-level-badge"
+              style={{ background: 'rgba(16,185,129,0.16)', color: '#34d399', border: '1px solid rgba(16,185,129,0.35)' }}
+              title={t('TemplateLink.LinkedBadgeHint') || 'Linked to section template'}
+            >
+              🔗 {templatesById[section.sourceTemplateId]?.name || (t('TemplateLink.Linked') || 'Linked')}
+            </span>
+          )}
           {isEditingName ? (
             <input
               type="text"
@@ -237,6 +248,17 @@ export default function SectionItemEditor({
               title="Insert section template here"
             >
               📑 Template
+            </button>
+          )}
+
+          {section.sourceTemplateId && onRequestUnlinkSection && (
+            <button
+              type="button"
+              className="icon-btn"
+              onClick={() => onRequestUnlinkSection(path, section)}
+              title={t('TemplateLink.UnlinkBtn') || 'Unlink from template'}
+            >
+              🔓
             </button>
           )}
 
@@ -382,6 +404,8 @@ export default function SectionItemEditor({
                           section={child}
                           path={childPath}
                           depth={depth + 1}
+                          templatesById={templatesById}
+                          onRequestUnlinkSection={onRequestUnlinkSection}
                           onUpdateSectionName={onUpdateSectionName}
                           onUpdateSectionProps={onUpdateSectionProps}
                           onDuplicateSection={onDuplicateSection}

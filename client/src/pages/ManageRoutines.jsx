@@ -13,6 +13,7 @@ import {
 } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
 import { getRoutineStats, calculateSubtreeDepth, calculateSectionDuration, formatDuration } from '../utils/routineCalculations';
+import { findRoutinesUsingTemplate } from '../utils/templateLinking';
 import ShareRoutineModal from '../components/ShareRoutineModal';
 import ImportRoutineModal from '../components/ImportRoutineModal';
 import {
@@ -478,6 +479,17 @@ export default function ManageRoutines({ showToast }) {
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                           <span className="routine-row-name">📁 {tpl.name}</span>
                           <span className="section-level-badge">{depthLabel}</span>
+                          {(() => {
+                            const linkedCount = findRoutinesUsingTemplate(routines, tpl.id).length;
+                            return linkedCount > 0 ? (
+                              <span
+                                className="section-level-badge"
+                                style={{ background: 'rgba(16,185,129,0.16)', color: '#34d399', border: '1px solid rgba(16,185,129,0.35)' }}
+                              >
+                                🔗 {linkedCount} {t('TemplateLink.LinkedRoutinesCount') || 'routines'}
+                              </span>
+                            ) : null;
+                          })()}
                         </div>
                         {tpl.description && (
                           <div style={{ fontSize: '0.82rem', color: 'var(--text-3)', marginTop: 2 }}>
@@ -548,30 +560,62 @@ export default function ManageRoutines({ showToast }) {
       {loading && <p style={{ color: 'var(--text-2)', textAlign: 'center', padding: 60 }}>Loading…</p>}
 
       {/* Delete confirmation modal */}
-      {confirmDelete && (
-        <div className="modal-overlay" onClick={() => setConfirmDelete(null)}>
-          <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-title">
-                Delete {confirmDelete.type === 'routine' ? 'Routine' : 'Section Template'}
-                {confirmDelete.mode === 'bulk' && selected.size > 1 ? 's' : ''}?
-              </h3>
-              <button type="button" className="modal-close" onClick={() => setConfirmDelete(null)}>✕</button>
-            </div>
-            <div className="modal-body">
-              <p className="confirm-text">
-                {confirmDelete.mode === 'bulk'
-                  ? <>Are you sure you want to delete <strong>{selected.size}</strong> {confirmDelete.type === 'routine' ? 'routines' : 'templates'}? This cannot be undone.</>
-                  : <>Are you sure you want to delete this {confirmDelete.type === 'routine' ? 'routine' : 'section template'}? This cannot be undone.</>}
-              </p>
-            </div>
-            <div className="modal-footer">
-              <button type="button" className="btn btn-ghost" onClick={() => setConfirmDelete(null)}>{t('CreateEdit.Cancel')}</button>
-              <button type="button" className="btn btn-danger" onClick={handleDeleteConfirmed}>{t('Manage.Delete')}</button>
+      {confirmDelete && (() => {
+        const linkedMap = new Map();
+        if (confirmDelete.type === 'template') {
+          const targetIds = confirmDelete.mode === 'bulk' ? [...selected] : [confirmDelete.id];
+          targetIds.forEach((tplId) => {
+            findRoutinesUsingTemplate(routines, tplId).forEach((r) => linkedMap.set(r.id, r));
+          });
+        }
+        const linkedRoutines = Array.from(linkedMap.values());
+
+        return (
+          <div className="modal-overlay" onClick={() => setConfirmDelete(null)}>
+            <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
+              <div className="modal-header">
+                <h3 className="modal-title">
+                  Delete {confirmDelete.type === 'routine' ? 'Routine' : 'Section Template'}
+                  {confirmDelete.mode === 'bulk' && selected.size > 1 ? 's' : ''}?
+                </h3>
+                <button type="button" className="modal-close" onClick={() => setConfirmDelete(null)}>✕</button>
+              </div>
+              <div className="modal-body">
+                <p className="confirm-text">
+                  {confirmDelete.mode === 'bulk'
+                    ? <>Are you sure you want to delete <strong>{selected.size}</strong> {confirmDelete.type === 'routine' ? 'routines' : 'templates'}? This cannot be undone.</>
+                    : <>Are you sure you want to delete this {confirmDelete.type === 'routine' ? 'routine' : 'section template'}? This cannot be undone.</>}
+                </p>
+                {confirmDelete.type === 'template' && linkedRoutines.length > 0 && (
+                  <div
+                    style={{
+                      marginTop: 12,
+                      padding: 10,
+                      borderRadius: 8,
+                      background: 'rgba(245, 158, 11, 0.12)',
+                      border: '1px solid rgba(245, 158, 11, 0.35)',
+                      fontSize: '0.84rem',
+                      color: 'var(--text-1)'
+                    }}
+                  >
+                    <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                      ⚠️ {t('TemplateLink.DeleteLinkedWarning', { count: linkedRoutines.length }) ||
+                        `Linked to ${linkedRoutines.length} routine(s): they will be unlinked automatically while keeping their intervals.`}
+                    </div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--text-3)' }}>
+                      {linkedRoutines.map((r) => r.name).join(', ')}
+                    </div>
+                  </div>
+                )}
+              </div>
+              <div className="modal-footer">
+                <button type="button" className="btn btn-ghost" onClick={() => setConfirmDelete(null)}>{t('CreateEdit.Cancel')}</button>
+                <button type="button" className="btn btn-danger" onClick={handleDeleteConfirmed}>{t('Manage.Delete')}</button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
       {shareTarget && (
         <ShareRoutineModal
           routine={shareTarget}
