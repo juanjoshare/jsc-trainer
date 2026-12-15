@@ -654,19 +654,48 @@ ul { list-style: none; }
   border: 1px solid var(--border); border-radius: var(--radius-lg);
 }
 .period-pill {
-  flex: 1; min-width: 0;
-  background: transparent; border: 1px solid transparent;
+  flex: 0 0 auto;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  background: var(--surface); border: 1px solid var(--border);
   border-radius: var(--radius); color: var(--text-2);
   font-family: var(--font); font-size: .85rem; font-weight: 600;
-  padding: 10px 12px; cursor: pointer; text-align: center;
+  padding: 8px 14px; cursor: pointer; text-align: center;
   white-space: nowrap;
   transition: all var(--transition);
+}
+.period-bar .period-pill {
+  flex: 1 1 0%; min-width: 0;
+  background: transparent; border-color: transparent;
+  padding: 10px 12px;
 }
 .period-pill:hover { color: var(--text); background: var(--surface-2); }
 .period-pill.active {
   background: linear-gradient(135deg, var(--primary), #a78bfa);
   color: #fff; border-color: transparent;
   box-shadow: 0 4px 16px var(--primary-glow);
+}
+
+.library-category-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.library-filters-grid {
+  display: grid;
+  grid-template-columns: minmax(220px, 1.4fr) repeat(3, minmax(150px, 1fr));
+  gap: 10px;
+}
+@media (max-width: 900px) {
+  .library-filters-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+@media (max-width: 540px) {
+  .library-filters-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Stats grid */
@@ -737,7 +766,8 @@ ul { list-style: none; }
 @media (max-width: 768px) {
   .stats-grid { grid-template-columns: repeat(2, 1fr); }
   .period-bar { gap: 4px; padding: 4px; }
-  .period-pill { font-size: .78rem; padding: 8px 8px; }
+  .period-pill { font-size: .8rem; padding: 7px 12px; }
+  .period-bar .period-pill { font-size: .78rem; padding: 8px 8px; }
   .stat-card { padding: 18px 14px; }
   .stat-value { font-size: 1.4rem; }
 }

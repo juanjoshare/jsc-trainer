@@ -81,7 +81,7 @@ export default function Library({ showToast }) {
       </div>
 
       {/* Category Pills */}
-      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 16 }}>
+      <div className="library-category-pills">
         <button
           type="button"
           className={`period-pill ${category === 'all' ? 'active' : ''}`}
@@ -103,7 +103,7 @@ export default function Library({ showToast }) {
 
       {/* Search & Filters */}
       <div className="card" style={{ marginBottom: 20, padding: 14 }}>
-        <div className="form-row-3" style={{ gap: 10 }}>
+        <div className="library-filters-grid">
           <input
             type="text"
             className="form-input"
@@ -117,20 +117,18 @@ export default function Library({ showToast }) {
             <option value="intermediate">{t('Difficulty.Intermediate') || 'Intermediate'}</option>
             <option value="advanced">{t('Difficulty.Advanced') || 'Advanced'}</option>
           </select>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <select className="form-select" value={durationFilter} onChange={(e) => setDurationFilter(e.target.value)}>
-              <option value="all">{t('Lib.AnyDuration') || 'Any Duration'}</option>
-              <option value="short">&lt; 10 min</option>
-              <option value="medium">10 – 25 min</option>
-              <option value="long">&gt; 25 min</option>
-            </select>
-            <select className="form-select" value={intervalTypeFilter} onChange={(e) => setIntervalTypeFilter(e.target.value)}>
-              <option value="all">{t('Lib.AllTypes') || 'All Types'}</option>
-              {(config?.intervalTypes || []).map((it) => (
-                <option key={it.value} value={it.value}>{it.label}</option>
-              ))}
-            </select>
-          </div>
+          <select className="form-select" value={durationFilter} onChange={(e) => setDurationFilter(e.target.value)}>
+            <option value="all">{t('Lib.AnyDuration') || 'Any Duration'}</option>
+            <option value="short">&lt; 10 min</option>
+            <option value="medium">10 – 25 min</option>
+            <option value="long">&gt; 25 min</option>
+          </select>
+          <select className="form-select" value={intervalTypeFilter} onChange={(e) => setIntervalTypeFilter(e.target.value)}>
+            <option value="all">{t('Lib.AllTypes') || 'All Types'}</option>
+            {(config?.intervalTypes || []).map((it) => (
+              <option key={it.value} value={it.value}>{it.label}</option>
+            ))}
+          </select>
         </div>
       </div>
 
