@@ -16,6 +16,7 @@ import SectionTemplatePickerModal from '../components/SectionTemplatePickerModal
 import EditorStickyBar from '../components/EditorStickyBar';
 import { TEMPLATE_CATEGORIES } from '../components/SaveSectionTemplateModal';
 import { getRoutineStats, normalizeItems, calculateSubtreeDepth } from '../utils/routineCalculations';
+import { cloneIntervalToolsFreshIds, normalizeIntervalTools } from '../utils/intervalTools';
 
 const createId = () =>
   typeof crypto !== 'undefined' && crypto.randomUUID
@@ -35,7 +36,8 @@ function cloneSubtreeWithNewIds(item) {
   return {
     ...item,
     id: createId(),
-    images: Array.isArray(item.images) ? item.images.map((img) => ({ ...img, id: createId() })) : []
+    images: Array.isArray(item.images) ? item.images.map((img) => ({ ...img, id: createId() })) : [],
+    tools: cloneIntervalToolsFreshIds(item.tools || [])
   };
 }
 
@@ -170,7 +172,8 @@ export default function CreateEditTemplate({ showToast }) {
       unit: iv.unit || 'seconds',
       type: iv.type || 'work',
       description: iv.description || '',
-      images: Array.isArray(iv.images) ? iv.images : []
+      images: Array.isArray(iv.images) ? iv.images : [],
+      tools: normalizeIntervalTools(iv.tools)
     };
 
     mutateTree((tree) => {

@@ -2,8 +2,9 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { getRoutine, createSession, updateSession } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
-import { playIntervalChange, playCountdownTick, playComplete } from '../sounds';
+import { playIntervalChange, playCountdownTick, playComplete, createMetronomeScheduler } from '../sounds';
 import { flattenRoutineItems, intervalToSeconds, formatTimeMMSS, formatDuration } from '../utils/routineCalculations';
+import { getActiveMetronomeTool, clampBpm } from '../utils/intervalTools';
 import {
   TIMER_STATUS,
   createTimerState,
@@ -67,6 +68,9 @@ export default function Playback() {
   timerStateRef.current = timerState;
 
   const [muted, setMuted] = useState(false);
+  const [metronomeMuted, setMetronomeMuted] = useState(false);
+  const [bpmOverrides, setBpmOverrides] = useState({});
+  const [activeBeat, setActiveBeat] = useState(0);
   const [volume, setVolume] = useState(() => config?.soundVolume ?? 0.8);
   const [isLocked, setIsLocked] = useState(false);
   const [showEndConfirm, setShowEndConfirm] = useState(false);
@@ -81,6 +85,7 @@ export default function Playback() {
   const flashTimerRef = useRef(null);
   const tickerRef = useRef(null);
   const lastSpokenHalfwayRef = useRef(null);
+  const metronomeSchedulerRef = useRef(null);
 
   const effectiveSoundVol = muted || config?.soundEnabled === false ? 0 : volume;
   const effectiveVoiceVol = muted || !config?.voiceEnabled ? 0 : config?.voiceVolume ?? volume;
@@ -190,6 +195,9 @@ export default function Playback() {
     return () => {
       clearInterval(tickerRef.current);
       clearTimeout(flashTimerRef.current);
+      if (metronomeSchedulerRef.current) {
+        metronomeSchedulerRef.current.stop();
+      }
       stopSpeaking();
       releaseWakeLock();
       clearMediaSession();
@@ -361,6 +369,10 @@ export default function Playback() {
   };
 
   const handlePause = useCallback(() => {
+    if (metronomeSchedulerRef.current) {
+      metronomeSchedulerRef.current.stop();
+    }
+    setActiveBeat(0);
     const next = pauseTimerState(timerStateRef.current, Date.now());
     timerStateRef.current = next;
     setTimerState(next);
@@ -410,6 +422,11 @@ export default function Playback() {
   const resetToIdle = () => {
     clearInterval(tickerRef.current);
     clearTimeout(flashTimerRef.current);
+    if (metronomeSchedulerRef.current) {
+      metronomeSchedulerRef.current.stop();
+    }
+    setActiveBeat(0);
+    setBpmOverrides({});
     stopSpeaking();
     releaseWakeLock();
     clearMediaSession();
@@ -529,6 +546,50 @@ export default function Playback() {
   const isPrep = timerState.status === TIMER_STATUS.PREP;
   const current = queue[timerState.currentIdx];
   const nextIv = queue[timerState.currentIdx + 1] || null;
+  const activeMetronome = !isPrep ? getActiveMetronomeTool(current) : null;
+  const effectiveMetronomeBpm = activeMetronome
+    ? clampBpm(bpmOverrides[timerState.currentIdx] ?? activeMetronome.config.bpm)
+    : null;
+
+  // Synchronize Web Audio lookahead metronome with active interval & playback state
+  useEffect(() => {
+    if (
+      timerState.status === TIMER_STATUS.RUNNING &&
+      activeMetronome &&
+      !metronomeMuted &&
+      effectiveSoundVol > 0
+    ) {
+      if (!metronomeSchedulerRef.current) {
+        metronomeSchedulerRef.current = createMetronomeScheduler({
+          onBeat: ({ beatInBar }) => setActiveBeat(beatInBar)
+        });
+      }
+      const params = {
+        bpm: effectiveMetronomeBpm,
+        beatsPerBar: activeMetronome.config.beatsPerBar,
+        sound: activeMetronome.config.sound,
+        accentFirst: activeMetronome.config.accentFirst,
+        volume: Math.min(1, effectiveSoundVol * activeMetronome.config.volume)
+      };
+      if (metronomeSchedulerRef.current.isRunning()) {
+        metronomeSchedulerRef.current.update(params);
+      } else {
+        metronomeSchedulerRef.current.start(params);
+      }
+    } else {
+      if (metronomeSchedulerRef.current) {
+        metronomeSchedulerRef.current.stop();
+      }
+      setActiveBeat(0);
+    }
+  }, [
+    timerState.status,
+    timerState.currentIdx,
+    activeMetronome,
+    effectiveMetronomeBpm,
+    metronomeMuted,
+    effectiveSoundVol
+  ]);
   const currentDurationSec = current ? intervalToSeconds(current) : 1;
   const remainingSec = isPrep
     ? Math.ceil(timerState.prepRemainingMs / 1000)
@@ -816,6 +877,97 @@ export default function Playback() {
               ? t('Playback.Ready')
               : t('Playback.Remaining') || 'Remaining'}
           </div>
+
+          {!isPrep && activeMetronome && (
+            <div
+              style={{
+                marginTop: 14,
+                padding: '8px 14px',
+                borderRadius: 12,
+                background: 'var(--surface-2)',
+                border: '1px solid var(--border)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 12,
+                flexWrap: 'wrap',
+                justifyContent: 'center'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <span>🥁</span>
+                <strong style={{ fontSize: '.92rem', color: metronomeMuted ? 'var(--text-3)' : 'var(--text)' }}>
+                  {effectiveMetronomeBpm} BPM
+                </strong>
+                <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginLeft: 4 }}>
+                  {Array.from({ length: activeMetronome.config.beatsPerBar }).map((_, idx) => {
+                    const isLit = !metronomeMuted && timerState.status === TIMER_STATUS.RUNNING && activeBeat === idx + 1;
+                    return (
+                      <span
+                        key={idx}
+                        style={{
+                          width: 9,
+                          height: 9,
+                          borderRadius: '50%',
+                          background: isLit
+                            ? idx === 0 && activeMetronome.config.accentFirst
+                              ? '#f59e0b'
+                              : '#2dd4bf'
+                            : 'var(--border)',
+                          transform: isLit ? 'scale(1.3)' : 'scale(1)',
+                          transition: 'transform 0.08s ease'
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  opacity: isLocked ? 0.45 : 1,
+                  pointerEvents: isLocked ? 'none' : 'auto'
+                }}
+              >
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-xs"
+                  onClick={() =>
+                    setBpmOverrides((prev) => ({
+                      ...prev,
+                      [timerState.currentIdx]: clampBpm((prev[timerState.currentIdx] ?? activeMetronome.config.bpm) - 5)
+                    }))
+                  }
+                  title={t('Tools.DecreaseBpm') || '-5 BPM'}
+                >
+                  -5
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-xs"
+                  onClick={() =>
+                    setBpmOverrides((prev) => ({
+                      ...prev,
+                      [timerState.currentIdx]: clampBpm((prev[timerState.currentIdx] ?? activeMetronome.config.bpm) + 5)
+                    }))
+                  }
+                  title={t('Tools.IncreaseBpm') || '+5 BPM'}
+                >
+                  +5
+                </button>
+                <button
+                  type="button"
+                  className={`btn btn-xs ${metronomeMuted ? 'btn-danger' : 'btn-ghost'}`}
+                  onClick={() => setMetronomeMuted((m) => !m)}
+                  title={metronomeMuted ? t('Tools.UnmuteMetronome') || 'Unmute metronome' : t('Tools.MuteMetronome') || 'Mute metronome'}
+                >
+                  {metronomeMuted ? '🔇' : '🔊'}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="playback-secondary-pane">

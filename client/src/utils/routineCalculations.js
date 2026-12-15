@@ -1,6 +1,7 @@
 /**
  * Routine & 3-Level Nested Section Calculations, Repetitions, Rests, Validation & Flattening Utilities
  */
+import { normalizeIntervalTools } from './intervalTools.js';
 
 const createFallbackId = () =>
   typeof crypto !== 'undefined' && crypto.randomUUID
@@ -95,7 +96,8 @@ export function normalizeItems(routineOrItems) {
           ? Math.max(0, parseInt(item.countdownSec, 10) || 0)
           : null,
       repeatTarget: item.repeatTarget || '',
-      images: Array.isArray(item.images) ? item.images : []
+      images: Array.isArray(item.images) ? item.images : [],
+      tools: normalizeIntervalTools(item.tools)
     };
   });
 }
@@ -313,6 +315,7 @@ export function flattenRoutineItems(routineOrItems) {
               countdownSec: null,
               repeatTarget: '',
               images: [],
+              tools: [],
               isAutoRest: true,
               inSection: true,
               sectionBreadcrumbs: nextAncestors.map((a) => ({
@@ -365,6 +368,7 @@ export function flattenRoutineItems(routineOrItems) {
             countdownSec: null,
             repeatTarget: '',
             images: [],
+            tools: [],
             isAutoRest: true,
             inSection: true,
             sectionBreadcrumbs: afterAncestors.map((a) => ({
@@ -393,6 +397,7 @@ export function flattenRoutineItems(routineOrItems) {
         flat.push({
           ...item,
           images: Array.isArray(item.images) ? item.images : [],
+          tools: normalizeIntervalTools(item.tools),
           inSection,
           sectionBreadcrumbs: ancestors.map((a) => ({
             id: a.id,

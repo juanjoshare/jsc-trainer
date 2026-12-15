@@ -4,6 +4,8 @@
  * and permanent unlinking while preserving routine intervals and metadata.
  */
 
+import { canonicalizeIntervalTools, cloneIntervalToolsFreshIds } from './intervalTools.js';
+
 const createId = () =>
   typeof crypto !== 'undefined' && crypto.randomUUID
     ? crypto.randomUUID()
@@ -21,7 +23,8 @@ export function cloneItemsFreshIds(items = []) {
     return {
       ...item,
       id: createId(),
-      images: Array.isArray(item.images) ? item.images.map((img) => ({ ...img, id: createId() })) : []
+      images: Array.isArray(item.images) ? item.images.map((img) => ({ ...img, id: createId() })) : [],
+      tools: cloneIntervalToolsFreshIds(item.tools || [])
     };
   });
 }
@@ -83,7 +86,8 @@ function canonicalizeItems(items = []) {
           ? Math.max(0, parseInt(it.countdownSec, 10) || 0)
           : null,
       repeatTarget: (it.repeatTarget || '').trim(),
-      images: (Array.isArray(it.images) ? it.images : []).map((img) => img.dataUrl || '')
+      images: (Array.isArray(it.images) ? it.images : []).map((img) => img.dataUrl || ''),
+      tools: canonicalizeIntervalTools(it.tools || [])
     };
   });
 }

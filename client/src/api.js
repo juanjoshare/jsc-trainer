@@ -10,6 +10,7 @@ import {
   applyTemplateToRoutineTree,
   unlinkTemplateIdInTree
 } from './utils/templateLinking';
+import { normalizeIntervalTools, cloneIntervalToolsFreshIds } from './utils/intervalTools';
 
 const AUTH_SESSION_KEY = 'rt_auth_session';
 const AUTH_USER_KEY = 'rt_auth_user';
@@ -315,7 +316,15 @@ export function normalizeTreeItems(rawItems) {
       duration: Math.max(1, Number(item.duration) || 30),
       unit: item.unit === 'minutes' ? 'minutes' : 'seconds',
       type: item.type || 'work',
+      customColor: item.customColor || null,
       description: item.description?.trim() || '',
+      notes: item.notes?.trim() || '',
+      sound: item.sound || null,
+      countdownSec:
+        item.countdownSec !== null && item.countdownSec !== undefined && item.countdownSec !== ''
+          ? Math.max(0, parseInt(item.countdownSec, 10) || 0)
+          : null,
+      repeatTarget: item.repeatTarget || '',
       images: Array.isArray(item.images)
         ? item.images
             .map((img) => ({
@@ -326,7 +335,8 @@ export function normalizeTreeItems(rawItems) {
             }))
             .filter((img) => Boolean(img.dataUrl))
             .slice(0, 5)
-        : []
+        : [],
+      tools: normalizeIntervalTools(item.tools)
     };
   });
 }
@@ -358,7 +368,8 @@ function cloneTreeWithNewIds(items) {
     return {
       ...item,
       id: uuidv4(),
-      images: (item.images || []).map((img) => ({ ...img, id: uuidv4() }))
+      images: (item.images || []).map((img) => ({ ...img, id: uuidv4() })),
+      tools: cloneIntervalToolsFreshIds(item.tools || [])
     };
   });
 }

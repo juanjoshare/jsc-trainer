@@ -17,6 +17,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { useConfig } from '../contexts/ConfigContext';
 import { calculateSectionDuration, formatDuration } from '../utils/routineCalculations';
+import { getPrimaryMetronomeTool } from '../utils/intervalTools';
 
 function NestedSortableInterval({
   iv,
@@ -69,6 +70,18 @@ function NestedSortableInterval({
               🖼 {imagesCount}
             </span>
           )}
+          {(() => {
+            const metro = getPrimaryMetronomeTool(iv);
+            return metro ? (
+              <span
+                className="interval-image-badge"
+                style={{ color: metro.enabled ? '#2dd4bf' : 'var(--text-3)', opacity: metro.enabled ? 1 : 0.6 }}
+                title={`Metronome ${metro.config.bpm} BPM (${metro.enabled ? 'on' : 'off'})`}
+              >
+                🥁 {metro.config.bpm} BPM{!metro.enabled ? ' (off)' : ''}
+              </span>
+            ) : null;
+          })()}
         </div>
         {iv.description && <div className="interval-desc">{iv.description}</div>}
         {iv.notes && <div className="interval-desc" style={{ opacity: 0.75, fontSize: '.76rem' }}>📝 {iv.notes}</div>}

@@ -109,3 +109,163 @@ export function playComplete(volume = 0.7) {
   setTimeout(() => playTone(1000, 450, scaled), 380);
   setTimeout(() => playTone(1200, 700, Math.min(0.6, scaled * 1.15)), 760);
 }
+
+/**
+ * Plays a single crisp percussive metronome beat at `scheduledTime` (AudioContext time).
+ */
+export function playMetronomeBeat(soundKey = 'woodblock', volume = 0.75, isAccent = false, scheduledTime = null) {
+  try {
+    const c = getCtx();
+    if (!c) return;
+    const baseVol = Math.max(0, Math.min(1, Number(volume) || 0));
+    if (baseVol <= 0) return;
+
+    const when = typeof scheduledTime === 'number' && scheduledTime > 0 ? scheduledTime : c.currentTime;
+    const gainLevel = Math.min(0.9, baseVol * (isAccent ? 0.55 : 0.36));
+
+    const osc = c.createOscillator();
+    const gain = c.createGain();
+
+    let freq = 920;
+    let wave = 'triangle';
+    let durSec = 0.035;
+
+    switch (soundKey) {
+      case 'click':
+        freq = isAccent ? 1850 : 1320;
+        wave = 'square';
+        durSec = 0.02;
+        break;
+      case 'beep':
+        freq = isAccent ? 1175 : 880;
+        wave = 'sine';
+        durSec = 0.048;
+        break;
+      case 'soft':
+        freq = isAccent ? 700 : 520;
+        wave = 'sine';
+        durSec = 0.032;
+        break;
+      case 'woodblock':
+      default:
+        freq = isAccent ? 1240 : 900;
+        wave = 'triangle';
+        durSec = 0.036;
+        break;
+    }
+
+    osc.type = wave;
+    osc.frequency.setValueAtTime(freq, when);
+    if (soundKey === 'woodblock' || soundKey === 'click') {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(180, freq * 0.65), when + durSec);
+    }
+
+    gain.gain.setValueAtTime(0.001, when);
+    gain.gain.linearRampToValueAtTime(gainLevel, when + 0.003);
+    gain.gain.exponentialRampToValueAtTime(0.001, when + durSec);
+
+    osc.connect(gain).connect(c.destination);
+    osc.start(when);
+    osc.stop(when + durSec + 0.005);
+  } catch {
+    // silently fail if Web Audio API is unavailable
+  }
+}
+
+/**
+ * Lookahead Web Audio metronome scheduler.
+ * Schedules clicks ~120ms ahead on AudioContext.currentTime to avoid JS timer jitter.
+ */
+export function createMetronomeScheduler({ onBeat } = {}) {
+  const LOOKAHEAD_MS = 25;
+  const SCHEDULE_AHEAD_SEC = 0.12;
+
+  let timerId = null;
+  let running = false;
+  let nextBeatTime = 0;
+  let beatIndex = 0;
+  const visualTimers = new Set();
+
+  let currentConfig = {
+    bpm: 120,
+    beatsPerBar: 4,
+    sound: 'woodblock',
+    accentFirst: true,
+    volume: 0.75
+  };
+
+  const clearVisualTimers = () => {
+    visualTimers.forEach((id) => clearTimeout(id));
+    visualTimers.clear();
+  };
+
+  const scheduleBeat = (when, index) => {
+    const beatsPerBar = Math.max(1, currentConfig.beatsPerBar || 4);
+    const beatInBar = (index % beatsPerBar) + 1;
+    const isAccent = Boolean(currentConfig.accentFirst && beatsPerBar > 1 && beatInBar === 1);
+
+    playMetronomeBeat(currentConfig.sound, currentConfig.volume, isAccent, when);
+
+    if (typeof onBeat === 'function') {
+      const c = getCtx();
+      const delayMs = c ? Math.max(0, Math.round((when - c.currentTime) * 1000)) : 0;
+      const vt = setTimeout(() => {
+        visualTimers.delete(vt);
+        if (running) {
+          onBeat({ beatIndex: index, beatInBar, beatsPerBar, isAccent });
+        }
+      }, delayMs);
+      visualTimers.add(vt);
+    }
+  };
+
+  const tick = () => {
+    if (!running) return;
+    const c = getCtx();
+    if (!c) return;
+
+    // Recover cleanly if main thread stalled > 150ms without firing a burst of catch-up clicks
+    if (nextBeatTime < c.currentTime - 0.15) {
+      nextBeatTime = c.currentTime + 0.02;
+    }
+
+    const secPerBeat = 60 / Math.max(30, Math.min(260, Number(currentConfig.bpm) || 120));
+    while (nextBeatTime < c.currentTime + SCHEDULE_AHEAD_SEC) {
+      scheduleBeat(nextBeatTime, beatIndex);
+      nextBeatTime += secPerBeat;
+      beatIndex += 1;
+    }
+  };
+
+  return {
+    start(config = {}) {
+      currentConfig = { ...currentConfig, ...config };
+      const c = getCtx();
+      if (!c) return;
+
+      if (running) {
+        return;
+      }
+
+      running = true;
+      beatIndex = 0;
+      nextBeatTime = c.currentTime + 0.02;
+      tick();
+      timerId = setInterval(tick, LOOKAHEAD_MS);
+    },
+    update(config = {}) {
+      currentConfig = { ...currentConfig, ...config };
+    },
+    stop() {
+      running = false;
+      if (timerId !== null) {
+        clearInterval(timerId);
+        timerId = null;
+      }
+      clearVisualTimers();
+    },
+    isRunning() {
+      return running;
+    }
+  };
+}

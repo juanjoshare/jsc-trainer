@@ -27,9 +27,10 @@
 
 ### 3. Frontend Domain, Timer, Sync, Library, Tracking & Ads (`tests/frontend/*.test.mjs`)
 - **Runner**: `node --test tests/frontend/*.test.mjs` (Node `v25.8.2`)
-- **Result**: **25 passed, 0 failed**
+- **Result**: **29 passed, 0 failed**
 - **Covered Files**:
   - `adsAndAnalytics.test.mjs`: route ad exclusion (`/playback/*`, `/create`, `/edit/*`), test-mode defaults, rewarded disabled, EEA non-personalized fallback, interstitial cooldown & workout lock, PII stripping in `analyticsService.js`.
+  - `intervalTools.test.mjs`: optional `tools[]` normalization & bounds clamping, `flattenRoutineItems` + CSV roundtrip preservation, enabled/muted status, and `templateLinking.js` structural diff/propagation/unlink behavior on interval tools.
   - `libraryAndTransfer.test.mjs`: all 12 categories in `routineLibrary.js`, v1/v2 import validation, duplicate name resolution, sessions CSV export, offline QR SVG generation.
   - `routineCalculations.test.mjs`: HIIT multi-round duration calculation, section repetitions & auto-rest flattening, 3-level nesting validation, CSV roundtrip.
   - `syncManager.test.mjs`: legacy key normalization, merge conflict detection, tombstone filtering, sync status store.
@@ -38,8 +39,8 @@
   - `trackingStats.test.mjs`: local-timezone streak calculation (`currentStreak`, `bestStreak`), weekly/monthly evolution aggregation, calendar cells, schedule active/date-range checks.
 
 ### 4. Production Build & Capacitor Sync
-- `npm run build --prefix client`: **Passed** (`vite v5.4.21`, 121 modules, 1.03 s, zero chunk-size warnings).
-- `npx cap sync android`: **Passed** (0.112 s, synced web bundle and plugins into `client/android/`).
+- `npm run build --prefix client`: **Passed** (`vite v5.4.21`, 122 modules, 1.11 s, zero chunk-size warnings).
+- `npx cap sync android`: **Passed** (synced web bundle and plugins into `client/android/`).
 
 ## Pending Environment-Specific Verification
 - **Android Gradle APK/AAB Compilation (`./gradlew assembleDebug` / `bundleRelease`)**: Not executed locally because no JDK runtime is installed on this macOS host (`Unable to locate a Java Runtime`); automated Android compilation is configured in [.github/workflows/android-build.yml](.github/workflows/android-build.yml) (Temurin JDK 17) or can be run locally once JDK 17 is installed.

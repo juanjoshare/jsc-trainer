@@ -29,6 +29,7 @@ import {
   applyTemplateToRoutineTree,
   buildTemplatePayloadFromSection
 } from '../utils/templateLinking';
+import { cloneIntervalToolsFreshIds, normalizeIntervalTools } from '../utils/intervalTools';
 import { exportRoutineToCSV, parseRoutineFromCSV } from '../utils/csvRoutineHelper';
 import { compressImageFile } from '../utils/imageCompressor';
 
@@ -51,7 +52,8 @@ function cloneSubtreeWithNewIds(item) {
   return {
     ...item,
     id: createId(),
-    images: Array.isArray(item.images) ? item.images.map((img) => ({ ...img, id: createId() })) : []
+    images: Array.isArray(item.images) ? item.images.map((img) => ({ ...img, id: createId() })) : [],
+    tools: cloneIntervalToolsFreshIds(item.tools || [])
   };
 }
 
@@ -240,7 +242,8 @@ export default function CreateEditRoutine({ showToast }) {
       unit: iv.unit || 'seconds',
       type: iv.type || 'work',
       description: iv.description || '',
-      images: Array.isArray(iv.images) ? iv.images : []
+      images: Array.isArray(iv.images) ? iv.images : [],
+      tools: normalizeIntervalTools(iv.tools)
     };
 
     mutateTree((tree) => {

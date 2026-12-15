@@ -3,6 +3,8 @@
  * Supports 3-level nested sections, interval properties, and attached images.
  */
 
+import { normalizeIntervalTools } from './intervalTools.js';
+
 const uuid = () =>
   typeof crypto !== 'undefined' && crypto.randomUUID
     ? crypto.randomUUID()
@@ -62,7 +64,8 @@ export function exportRoutineToCSV(routine) {
     'IntervalDescription',
     'Notes',
     'RepeatTarget',
-    'Images'
+    'Images',
+    'Tools'
   ];
 
   const rows = [];
@@ -135,7 +138,8 @@ export function exportRoutineToCSV(routine) {
           escapeCSV(item.description || ''),
           escapeCSV(item.notes || ''),
           escapeCSV(item.repeatTarget || ''),
-          escapeCSV(imagesJson)
+          escapeCSV(imagesJson),
+          escapeCSV(Array.isArray(item.tools) && item.tools.length > 0 ? JSON.stringify(normalizeIntervalTools(item.tools)) : '')
         ].join(','));
       }
     }
@@ -181,6 +185,7 @@ export function parseRoutineFromCSV(csvText) {
   const notesIdx = headerCols.indexOf('Notes');
   const repeatTargetIdx = headerCols.indexOf('RepeatTarget');
   const imagesIdx = headerCols.indexOf('Images');
+  const toolsIdx = headerCols.indexOf('Tools');
 
   let routineName = '';
   let routineDescription = '';
@@ -243,6 +248,15 @@ export function parseRoutineFromCSV(csvText) {
       }
     }
 
+    let tools = [];
+    if (toolsIdx >= 0 && cols[toolsIdx]) {
+      try {
+        tools = normalizeIntervalTools(JSON.parse(cols[toolsIdx]));
+      } catch {
+        tools = [];
+      }
+    }
+
     // If it's a blank placeholder row with no interval type and 0 duration, only create section hierarchy
     const isPlaceholderOnly = !ivType && dur === 0;
 
@@ -255,7 +269,8 @@ export function parseRoutineFromCSV(csvText) {
       description: ivDesc,
       notes: ivNotes,
       repeatTarget: ivRepeatTarget,
-      images
+      images,
+      tools
     };
 
     if (!sL1) {

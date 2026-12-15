@@ -12,6 +12,7 @@
 - Added section `repetitions`, `restBetweenRepsSec`, and `restAfterSectionSec` with recursive duration calculation, unrolling in `flattenRoutineItems`, and nested section drag-and-drop.
 - Added routine difficulty, tags, favorite toggle, visibility, cover image, timestamps, interval custom color/notes/sound/countdown/rep target, and template categories.
 - Added **Linked Section Templates** (`sourceTemplateId` / `sourceTemplateVersion`): linked blocks inserted from templates track their origin template, confirm propagation across all linked routines when editing the template, offer explicit confirmation on routine save to either update & propagate the template or permanently unlink the block, support confirmed manual unlinking (`🔓`), and warn before auto-unlinking when deleting linked templates.
+- Added optional per-interval **Tools** (`tools[]`) starting with a **Metronome** (`bpm`, `beatsPerBar`, `sound`, `accentFirst`, `volume`), configurable across standalone intervals, nested sections, and section templates, preserved across JSON/CSV export and template propagation/unlinking, with Web Audio lookahead scheduling and live controls during playback.
 
 ### Precision Workout Engine (Phase 3)
 - Rewrote workout timer in `timerEngine.js` using wall-clock timestamp reconciliation (`Date.now()`), surviving main-thread lag and background suspension without drift.
