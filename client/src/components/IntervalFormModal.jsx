@@ -1,16 +1,9 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { useConfig } from '../contexts/ConfigContext';
 import { compressImageFile, formatFileSize } from '../utils/imageCompressor';
-import { SOUND_OPTIONS, createMetronomeScheduler } from '../sounds';
-import {
-  TOOL_TYPES,
-  METRONOME_SOUNDS,
-  METRONOME_PRESETS,
-  createDefaultTool,
-  normalizeIntervalTools,
-  normalizeMetronomeConfig,
-  clampBpm
-} from '../utils/intervalTools';
+import { SOUND_OPTIONS } from '../sounds';
+import { normalizeIntervalTools } from '../utils/intervalTools';
+import IntervalToolsConfigurator from './IntervalToolsConfigurator';
 
 const MAX_IMAGES = 5;
 
@@ -34,99 +27,14 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
   const [repeatTarget, setRepeatTarget] = useState(interval?.repeatTarget || '');
   const [images, setImages] = useState(Array.isArray(interval?.images) ? interval.images : []);
   const [tools, setTools] = useState(() => normalizeIntervalTools(interval?.tools));
-  const [testingMetronome, setTestingMetronome] = useState(false);
-  const [previewBeat, setPreviewBeat] = useState(0);
-  const [bpmDraft, setBpmDraft] = useState(() => {
-    const existing = normalizeIntervalTools(interval?.tools).find((x) => x.type === TOOL_TYPES.METRONOME);
-    return existing ? String(existing.config.bpm) : '120';
-  });
-  const previewSchedulerRef = useRef(null);
   const [compressing, setCompressing] = useState(false);
   const [error, setError] = useState('');
 
-  // Focus first input & clean up preview metronome on unmount
+  // Focus first input
   useEffect(() => {
     const el = document.getElementById('iv-duration');
     if (el) el.focus();
-    return () => {
-      if (previewSchedulerRef.current) {
-        previewSchedulerRef.current.stop();
-      }
-    };
   }, []);
-
-  const metronomeTool = tools.find((tool) => tool.type === TOOL_TYPES.METRONOME) || null;
-  const otherTools = tools.filter((tool) => tool.type !== TOOL_TYPES.METRONOME);
-
-  const stopPreview = () => {
-    if (previewSchedulerRef.current) {
-      previewSchedulerRef.current.stop();
-    }
-    setTestingMetronome(false);
-    setPreviewBeat(0);
-  };
-
-  const handleAddMetronome = () => {
-    if (metronomeTool) return;
-    const def = createDefaultTool(TOOL_TYPES.METRONOME);
-    setBpmDraft(String(def.config.bpm));
-    setTools([...otherTools, def]);
-  };
-
-  const handleUpdateMetronome = (patch = {}, configPatch = {}) => {
-    if (!metronomeTool) return;
-    const nextConfig = normalizeMetronomeConfig({ ...metronomeTool.config, ...configPatch });
-    if (Object.prototype.hasOwnProperty.call(configPatch, 'bpm')) {
-      setBpmDraft(String(nextConfig.bpm));
-    }
-    const nextTool = {
-      ...metronomeTool,
-      ...patch,
-      config: nextConfig
-    };
-    setTools([...otherTools, nextTool]);
-
-    if (testingMetronome && previewSchedulerRef.current) {
-      if (nextTool.enabled === false) {
-        stopPreview();
-      } else {
-        previewSchedulerRef.current.update({
-          bpm: nextConfig.bpm,
-          beatsPerBar: nextConfig.beatsPerBar,
-          sound: nextConfig.sound,
-          accentFirst: nextConfig.accentFirst,
-          volume: nextConfig.volume
-        });
-      }
-    }
-  };
-
-  const handleRemoveMetronome = () => {
-    stopPreview();
-    setTools(otherTools);
-  };
-
-  const handleToggleTestMetronome = () => {
-    if (!metronomeTool) return;
-    if (testingMetronome) {
-      stopPreview();
-      return;
-    }
-    if (!previewSchedulerRef.current) {
-      previewSchedulerRef.current = createMetronomeScheduler({
-        onBeat: ({ beatInBar }) => setPreviewBeat(beatInBar)
-      });
-    }
-    const cfg = metronomeTool.config;
-    previewSchedulerRef.current.start({
-      bpm: cfg.bpm,
-      beatsPerBar: cfg.beatsPerBar,
-      sound: cfg.sound,
-      accentFirst: cfg.accentFirst,
-      volume: cfg.volume
-    });
-    setTestingMetronome(true);
-  };
 
   const handleImageUpload = async (e) => {
     const files = Array.from(e.target.files || []);
@@ -172,7 +80,6 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
       return;
     }
 
-    stopPreview();
     onSave({
       id: interval?.id || (crypto.randomUUID?.() || Math.random().toString(36).slice(2)),
       duration: Number(duration),
@@ -376,220 +283,8 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
             )}
           </div>
 
-          {/* Optional Interval Tools (e.g. Metronome) */}
-          <div
-            className="form-group"
-            style={{
-              marginTop: 12,
-              padding: 12,
-              borderRadius: 10,
-              border: '1px solid var(--border)',
-              background: 'var(--surface-2)'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <div>
-                <label className="form-label" style={{ marginBottom: 0 }}>
-                  🛠️ {t('Tools.SectionTitle') || 'Interval Tools (Optional)'}
-                </label>
-                <div style={{ fontSize: '0.74rem', color: 'var(--text-3)' }}>
-                  {t('Tools.SectionHint') || 'Pre-configure helper tools like a metronome for this interval.'}
-                </div>
-              </div>
-              {!metronomeTool && (
-                <button type="button" className="btn btn-ghost btn-sm" onClick={handleAddMetronome}>
-                  🥁 + {t('Tools.AddMetronome') || 'Add Metronome'}
-                </button>
-              )}
-            </div>
-
-            {metronomeTool && (
-              <div style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 10 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600, fontSize: '0.88rem' }}>
-                    <input
-                      type="checkbox"
-                      checked={metronomeTool.enabled !== false}
-                      onChange={(e) => handleUpdateMetronome({ enabled: e.target.checked })}
-                      style={{ accentColor: 'var(--primary)' }}
-                    />
-                    <span>🥁 {t('Tools.MetronomeName') || 'Metronome'}</span>
-                  </label>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    {testingMetronome && (
-                      <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginRight: 4 }}>
-                        {Array.from({ length: metronomeTool.config.beatsPerBar }).map((_, idx) => {
-                          const active = previewBeat === idx + 1;
-                          return (
-                            <span
-                              key={idx}
-                              style={{
-                                width: 8,
-                                height: 8,
-                                borderRadius: '50%',
-                                background: active ? (idx === 0 && metronomeTool.config.accentFirst ? '#f59e0b' : 'var(--primary)') : 'var(--border)',
-                                transform: active ? 'scale(1.25)' : 'scale(1)',
-                                transition: 'transform 0.08s ease'
-                              }}
-                            />
-                          );
-                        })}
-                      </div>
-                    )}
-                    <button
-                      type="button"
-                      className={`btn btn-xs ${testingMetronome ? 'btn-primary' : 'btn-ghost'}`}
-                      onClick={handleToggleTestMetronome}
-                      disabled={metronomeTool.enabled === false}
-                    >
-                      {testingMetronome ? `⏹ ${t('Tools.StopTest') || 'Stop'}` : `▶ ${t('Tools.Test') || 'Test'}`}
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn danger"
-                      title={t('Tools.RemoveTool') || 'Remove tool'}
-                      onClick={handleRemoveMetronome}
-                    >
-                      🗑
-                    </button>
-                  </div>
-                </div>
-
-                {/* Quick BPM presets */}
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--text-3)' }}>
-                    {t('Tools.PresetsLabel') || 'Presets'}:
-                  </span>
-                  {METRONOME_PRESETS.map((preset) => (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      className="period-pill"
-                      style={{ fontSize: '0.74rem', padding: '2px 8px' }}
-                      onClick={() =>
-                        handleUpdateMetronome(
-                          { enabled: true },
-                          {
-                            bpm: preset.bpm,
-                            beatsPerBar: preset.beatsPerBar,
-                            sound: preset.sound,
-                            accentFirst: preset.accentFirst
-                          }
-                        )
-                      }
-                    >
-                      {t(`Tools.Preset_${preset.id}`) !== `Tools.Preset_${preset.id}`
-                        ? t(`Tools.Preset_${preset.id}`)
-                        : preset.defaultLabel}
-                    </button>
-                  ))}
-                </div>
-
-                <div className="form-row-3">
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label" htmlFor="iv-metro-bpm">{t('Tools.Bpm') || 'BPM (30–260)'}</label>
-                    <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-xs"
-                        onClick={() => handleUpdateMetronome({}, { bpm: clampBpm(metronomeTool.config.bpm - 5) })}
-                      >
-                        -5
-                      </button>
-                      <input
-                        id="iv-metro-bpm"
-                        className="form-input"
-                        type="number"
-                        min={30}
-                        max={260}
-                        value={bpmDraft}
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          setBpmDraft(raw);
-                          const parsed = Number(raw);
-                          if (Number.isFinite(parsed) && parsed >= 30 && parsed <= 260) {
-                            handleUpdateMetronome({}, { bpm: parsed });
-                          }
-                        }}
-                        onBlur={() => {
-                          const clamped = clampBpm(bpmDraft);
-                          setBpmDraft(String(clamped));
-                          handleUpdateMetronome({}, { bpm: clamped });
-                        }}
-                        style={{ textAlign: 'center', padding: '6px 4px' }}
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-ghost btn-xs"
-                        onClick={() => handleUpdateMetronome({}, { bpm: clampBpm(metronomeTool.config.bpm + 5) })}
-                      >
-                        +5
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label" htmlFor="iv-metro-beats">{t('Tools.BeatsPerBar') || 'Beats / Accent'}</label>
-                    <select
-                      id="iv-metro-beats"
-                      className="form-select"
-                      value={metronomeTool.config.beatsPerBar}
-                      onChange={(e) => handleUpdateMetronome({}, { beatsPerBar: Number(e.target.value) })}
-                    >
-                      <option value={1}>1 ({t('Tools.NoAccent') || 'Steady'})</option>
-                      <option value={2}>2/4</option>
-                      <option value={3}>3/4</option>
-                      <option value={4}>4/4</option>
-                      <option value={6}>6/8</option>
-                    </select>
-                  </div>
-
-                  <div className="form-group" style={{ marginBottom: 0 }}>
-                    <label className="form-label" htmlFor="iv-metro-sound">{t('Tools.Sound') || 'Click Sound'}</label>
-                    <select
-                      id="iv-metro-sound"
-                      className="form-select"
-                      value={metronomeTool.config.sound}
-                      onChange={(e) => handleUpdateMetronome({}, { sound: e.target.value })}
-                    >
-                      {METRONOME_SOUNDS.map((snd) => (
-                        <option key={snd} value={snd}>
-                          {t(`Tools.Sound_${snd}`) !== `Tools.Sound_${snd}` ? t(`Tools.Sound_${snd}`) : snd}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                  <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={Boolean(metronomeTool.config.accentFirst)}
-                      disabled={metronomeTool.config.beatsPerBar <= 1}
-                      onChange={(e) => handleUpdateMetronome({}, { accentFirst: e.target.checked })}
-                    />
-                    <span>{t('Tools.AccentFirst') || 'Accent beat 1'}</span>
-                  </label>
-
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.8rem' }}>
-                    <span style={{ color: 'var(--text-3)' }}>{t('Tools.Volume') || 'Vol'}</span>
-                    <input
-                      type="range"
-                      min={0.1}
-                      max={1}
-                      step={0.05}
-                      value={metronomeTool.config.volume}
-                      onChange={(e) => handleUpdateMetronome({}, { volume: Number(e.target.value) })}
-                      style={{ width: 90, accentColor: 'var(--primary)' }}
-                    />
-                    <span style={{ minWidth: 34, textAlign: 'right' }}>{Math.round(metronomeTool.config.volume * 100)}%</span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
+          {/* Optional Interval Tools */}
+          <IntervalToolsConfigurator tools={tools} onChange={setTools} />
 
           {error && <p className="form-error" style={{ marginBottom: 8 }}>{error}</p>}
         </div>

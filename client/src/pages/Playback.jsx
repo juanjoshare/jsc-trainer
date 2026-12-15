@@ -2,9 +2,17 @@ import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { getRoutine, createSession, updateSession } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
-import { playIntervalChange, playCountdownTick, playComplete, createMetronomeScheduler } from '../sounds';
+import { playIntervalChange, playCountdownTick, playComplete, playSoundByKey, playMetronomeBeat, createMetronomeScheduler } from '../sounds';
 import { flattenRoutineItems, intervalToSeconds, formatTimeMMSS, formatDuration } from '../utils/routineCalculations';
-import { getActiveMetronomeTool, clampBpm } from '../utils/intervalTools';
+import {
+  TOOL_TYPES,
+  getActiveMetronomeTool,
+  getToolByType,
+  getPeriodicCueEvents,
+  computePhaseState,
+  pickNextReactionCue,
+  clampBpm
+} from '../utils/intervalTools';
 import {
   TIMER_STATUS,
   createTimerState,
@@ -71,6 +79,8 @@ export default function Playback() {
   const [metronomeMuted, setMetronomeMuted] = useState(false);
   const [bpmOverrides, setBpmOverrides] = useState({});
   const [activeBeat, setActiveBeat] = useState(0);
+  const [reactionPrompt, setReactionPrompt] = useState(null);
+  const [repCountsByIdx, setRepCountsByIdx] = useState({});
   const [volume, setVolume] = useState(() => config?.soundVolume ?? 0.8);
   const [isLocked, setIsLocked] = useState(false);
   const [showEndConfirm, setShowEndConfirm] = useState(false);
@@ -86,6 +96,10 @@ export default function Playback() {
   const tickerRef = useRef(null);
   const lastSpokenHalfwayRef = useRef(null);
   const metronomeSchedulerRef = useRef(null);
+  const reactionTimerRef = useRef(null);
+  const lastPhaseMarkerRef = useRef(null);
+  const repCountsRef = useRef({});
+  repCountsRef.current = repCountsByIdx;
 
   const effectiveSoundVol = muted || config?.soundEnabled === false ? 0 : volume;
   const effectiveVoiceVol = muted || !config?.voiceEnabled ? 0 : config?.voiceVolume ?? volume;
@@ -144,6 +158,19 @@ export default function Playback() {
           .map((iv) => iv.baseSectionId)
       ).size;
 
+      const repSummaryLines = Object.entries(repCountsRef.current || {})
+        .filter(([, count]) => Number(count) > 0)
+        .map(([idxStr, count]) => {
+          const ivItem = queue[Number(idxStr)];
+          const rc = getToolByType(ivItem, TOOL_TYPES.REP_COUNTER);
+          const unit = rc?.config?.unitLabel || 'Reps';
+          const ivName = ivItem?.description || resolveType(ivItem?.type).label;
+          return `${ivName}: ${count} ${unit}`;
+        });
+      const combinedNotes = [customNotes, repSummaryLines.length > 0 ? repSummaryLines.join(' · ') : '']
+        .filter(Boolean)
+        .join('\n');
+
       createSession({
         routineId: routine.id,
         routineName: routine.name,
@@ -157,7 +184,7 @@ export default function Playback() {
         skippedIntervals: finalState.skippedCount,
         completedBlocks: uniqueBlocksCompleted,
         status,
-        notes: customNotes
+        notes: combinedNotes
       })
         .then((saved) => {
           if (saved?.id) setSavedSessionId(saved.id);
@@ -195,6 +222,7 @@ export default function Playback() {
     return () => {
       clearInterval(tickerRef.current);
       clearTimeout(flashTimerRef.current);
+      clearTimeout(reactionTimerRef.current);
       if (metronomeSchedulerRef.current) {
         metronomeSchedulerRef.current.stop();
       }
@@ -301,7 +329,67 @@ export default function Playback() {
     if (events.length > 0) {
       processEvents(events, next);
     }
-  }, [config?.preChangeWarningSec, config?.voiceTimeRemaining, config?.language, effectiveVoiceVol, processEvents]);
+
+    // Per-interval runtime tools: periodic_cue, tempo_pacer, breathing_pacer
+    if (cur.status === TIMER_STATUS.RUNNING && next.status === TIMER_STATUS.RUNNING && cur.currentIdx === next.currentIdx) {
+      const curIv = next.queue[next.currentIdx];
+      const prevElapsedMs = Math.max(0, cur.intervalDurationMs - cur.intervalRemainingMs);
+      const nextElapsedMs = Math.max(0, next.intervalDurationMs - next.intervalRemainingMs);
+      const lang = config?.language || 'en';
+
+      // 1. Periodic & midpoint cues
+      const periodicTool = getToolByType(curIv, TOOL_TYPES.PERIODIC_CUE);
+      if (periodicTool) {
+        const cueEvents = getPeriodicCueEvents(prevElapsedMs, nextElapsedMs, intervalToSeconds(curIv), periodicTool.config);
+        for (const cev of cueEvents) {
+          if (periodicTool.config.cueMode !== 'voice' && effectiveSoundVol > 0) {
+            playSoundByKey(periodicTool.config.sound || 'chime', effectiveSoundVol);
+          }
+          vibrateSafe([75]);
+          const fallbackMid = lang === 'es' ? 'Mitad del intervalo' : 'Halfway';
+          const cueText = cev.kind === 'midpoint'
+            ? (cev.label || fallbackMid)
+            : (lang === 'es' ? `${cev.stepSec} segundos` : `${cev.stepSec} seconds`);
+          showFlash('#fbbf24', `🔔 ${cueText}`);
+          if (periodicTool.config.cueMode !== 'sound' && effectiveVoiceVol > 0) {
+            speakText(cueText, { language: lang, volume: effectiveVoiceVol, interrupt: false });
+          }
+        }
+      }
+
+      // 2. Phase pacers (tempo_pacer & breathing_pacer)
+      const tempoTool = getToolByType(curIv, TOOL_TYPES.TEMPO_PACER);
+      const breathTool = getToolByType(curIv, TOOL_TYPES.BREATHING_PACER);
+      const phaseEntries = [
+        tempoTool ? { kind: TOOL_TYPES.TEMPO_PACER, tool: tempoTool } : null,
+        breathTool ? { kind: TOOL_TYPES.BREATHING_PACER, tool: breathTool } : null
+      ].filter(Boolean);
+
+      for (const entry of phaseEntries) {
+        const ps = computePhaseState(entry.tool.config.phases, nextElapsedMs);
+        const marker = `${next.currentIdx}_${entry.kind}_${ps.cycleIndex}_${ps.phaseIndex}`;
+        if (lastPhaseMarkerRef.current !== marker) {
+          const isVeryFirstStart = ps.cycleIndex === 1 && nextElapsedMs < 350 && !lastPhaseMarkerRef.current?.startsWith(`${next.currentIdx}_${entry.kind}_`);
+          lastPhaseMarkerRef.current = marker;
+          if (!isVeryFirstStart && entry.tool.config.cueMode !== 'visual') {
+            if (entry.tool.config.cueMode !== 'voice' && effectiveSoundVol > 0) {
+              if (entry.tool.config.sound === 'click') {
+                playMetronomeBeat('click', effectiveSoundVol, ps.phaseIndex === 0);
+              } else {
+                playSoundByKey(entry.tool.config.sound || 'soft', effectiveSoundVol * 0.85);
+              }
+            }
+            if ((entry.tool.config.cueMode === 'voice' || entry.tool.config.cueMode === 'both') && effectiveVoiceVol > 0) {
+              const phaseWords = entry.kind === TOOL_TYPES.BREATHING_PACER
+                ? (lang === 'es' ? ['Inhala', 'Mantén', 'Exhala', 'Pausa'] : ['Inhale', 'Hold', 'Exhale', 'Pause'])
+                : (lang === 'es' ? ['Baja', 'Mantén', 'Sube', 'Arriba'] : ['Lower', 'Hold', 'Drive', 'Pause']);
+              speakText(phaseWords[ps.phaseIndex] || '', { language: lang, volume: effectiveVoiceVol, interrupt: true });
+            }
+          }
+        }
+      }
+    }
+  }, [config?.preChangeWarningSec, config?.voiceTimeRemaining, config?.language, effectiveVoiceVol, effectiveSoundVol, processEvents, showFlash, vibrateSafe]);
 
   useEffect(() => {
     const active = timerState.status === TIMER_STATUS.RUNNING || timerState.status === TIMER_STATUS.PREP;
@@ -369,6 +457,8 @@ export default function Playback() {
   };
 
   const handlePause = useCallback(() => {
+    clearTimeout(reactionTimerRef.current);
+    setReactionPrompt(null);
     if (metronomeSchedulerRef.current) {
       metronomeSchedulerRef.current.stop();
     }
@@ -422,11 +512,15 @@ export default function Playback() {
   const resetToIdle = () => {
     clearInterval(tickerRef.current);
     clearTimeout(flashTimerRef.current);
+    clearTimeout(reactionTimerRef.current);
     if (metronomeSchedulerRef.current) {
       metronomeSchedulerRef.current.stop();
     }
     setActiveBeat(0);
     setBpmOverrides({});
+    setReactionPrompt(null);
+    setRepCountsByIdx({});
+    lastPhaseMarkerRef.current = null;
     stopSpeaking();
     releaseWakeLock();
     clearMediaSession();
@@ -547,9 +641,54 @@ export default function Playback() {
   const current = queue[timerState.currentIdx];
   const nextIv = queue[timerState.currentIdx + 1] || null;
   const activeMetronome = !isPrep ? getActiveMetronomeTool(current) : null;
+  const activeTempoTool = !isPrep ? getToolByType(current, TOOL_TYPES.TEMPO_PACER) : null;
+  const activeBreathingTool = !isPrep ? getToolByType(current, TOOL_TYPES.BREATHING_PACER) : null;
+  const activeReactionTool = !isPrep ? getToolByType(current, TOOL_TYPES.REACTION_CUE) : null;
+  const activeRepCounter = !isPrep ? getToolByType(current, TOOL_TYPES.REP_COUNTER) : null;
+  const activePeriodicTool = !isPrep ? getToolByType(current, TOOL_TYPES.PERIODIC_CUE) : null;
+
+  const currentElapsedMs = Math.max(0, timerState.intervalDurationMs - timerState.intervalRemainingMs);
+  const tempoPhaseState = activeTempoTool ? computePhaseState(activeTempoTool.config.phases, currentElapsedMs) : null;
+  const breathingPhaseState = activeBreathingTool ? computePhaseState(activeBreathingTool.config.phases, currentElapsedMs) : null;
+
   const effectiveMetronomeBpm = activeMetronome
     ? clampBpm(bpmOverrides[timerState.currentIdx] ?? activeMetronome.config.bpm)
     : null;
+
+  // Randomized reaction_cue scheduler when active interval is RUNNING
+  useEffect(() => {
+    clearTimeout(reactionTimerRef.current);
+    setReactionPrompt(null);
+
+    if (timerState.status !== TIMER_STATUS.RUNNING || !activeReactionTool) {
+      return undefined;
+    }
+
+    let cancelled = false;
+    const scheduleNextCue = () => {
+      const { delayMs, command } = pickNextReactionCue(activeReactionTool.config);
+      reactionTimerRef.current = setTimeout(() => {
+        if (cancelled) return;
+        const label = command || (t('Tools.ReactionGo') || 'GO!');
+        setReactionPrompt({ text: label, ts: Date.now() });
+        const mode = activeReactionTool.config.cueMode;
+        if (mode !== 'voice' && mode !== 'visual' && effectiveSoundVol > 0) {
+          playSoundByKey(activeReactionTool.config.sound || 'whistle', effectiveSoundVol);
+        }
+        vibrateSafe([80]);
+        if (command && (mode === 'voice' || mode === 'both') && effectiveVoiceVol > 0) {
+          speakText(command, { language: config?.language || 'en', volume: effectiveVoiceVol, interrupt: true });
+        }
+        scheduleNextCue();
+      }, delayMs);
+    };
+
+    scheduleNextCue();
+    return () => {
+      cancelled = true;
+      clearTimeout(reactionTimerRef.current);
+    };
+  }, [timerState.status, timerState.currentIdx, activeReactionTool, effectiveSoundVol, effectiveVoiceVol, config?.language, vibrateSafe, t]);
 
   // Synchronize Web Audio lookahead metronome with active interval & playback state
   useEffect(() => {
@@ -966,6 +1105,187 @@ export default function Playback() {
                   {metronomeMuted ? '🔇' : '🔊'}
                 </button>
               </div>
+            </div>
+          )}
+
+          {/* Active Tools Widgets (Periodic summary, Tempo, Breathing, Reaction, Rep Counter) */}
+          {!isPrep && (activeTempoTool || activeBreathingTool || activeReactionTool || activeRepCounter || activePeriodicTool) && (
+            <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
+              {activePeriodicTool && (
+                <div style={{ fontSize: '.78rem', color: '#fbbf24', opacity: 0.9 }}>
+                  🔔 {activePeriodicTool.config.intervalSec > 0 ? `${activePeriodicTool.config.intervalSec}s` : ''}
+                  {activePeriodicTool.config.intervalSec > 0 && activePeriodicTool.config.midpointEnabled ? ' · ' : ''}
+                  {activePeriodicTool.config.midpointEnabled ? (activePeriodicTool.config.midpointLabel || t('Tools.MidpointShort') || '50%') : ''}
+                </div>
+              )}
+
+              {tempoPhaseState && (() => {
+                const phaseLabels = [
+                  t('Tools.Phase_Tempo0') || 'Lower',
+                  t('Tools.Phase_Tempo1') || 'Hold',
+                  t('Tools.Phase_Tempo2') || 'Drive',
+                  t('Tools.Phase_Tempo3') || 'Pause'
+                ];
+                return (
+                  <div
+                    style={{
+                      width: '100%',
+                      maxWidth: 340,
+                      padding: '10px 14px',
+                      borderRadius: 12,
+                      background: 'var(--surface-2)',
+                      border: '1px solid rgba(167, 139, 250, 0.35)'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '.85rem', fontWeight: 700, marginBottom: 6 }}>
+                      <span>🏋️ {phaseLabels[tempoPhaseState.phaseIndex]}</span>
+                      <span style={{ color: '#a78bfa' }}>
+                        {t('Tools.RepLabel') || 'Rep'} #{tempoPhaseState.cycleIndex} · {Math.ceil(tempoPhaseState.phaseRemainingSec)}s
+                      </span>
+                    </div>
+                    <div className="progress-track" style={{ height: 8 }}>
+                      <div
+                        className="progress-fill"
+                        style={{
+                          width: `${Math.round(tempoPhaseState.phaseProgress * 100)}%`,
+                          background: '#a78bfa'
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {breathingPhaseState && (() => {
+                const phaseLabels = [
+                  t('Tools.Phase_Breath0') || 'Inhale',
+                  t('Tools.Phase_Breath1') || 'Hold',
+                  t('Tools.Phase_Breath2') || 'Exhale',
+                  t('Tools.Phase_Breath3') || 'Pause'
+                ];
+                let scale = 1.0;
+                if (breathingPhaseState.phaseIndex === 0) {
+                  scale = 0.72 + 0.45 * breathingPhaseState.phaseProgress;
+                } else if (breathingPhaseState.phaseIndex === 1) {
+                  scale = 1.17;
+                } else if (breathingPhaseState.phaseIndex === 2) {
+                  scale = 1.17 - 0.45 * breathingPhaseState.phaseProgress;
+                } else {
+                  scale = 0.72;
+                }
+                return (
+                  <div
+                    style={{
+                      width: '100%',
+                      maxWidth: 320,
+                      padding: '12px 14px',
+                      borderRadius: 12,
+                      background: 'var(--surface-2)',
+                      border: '1px solid rgba(56, 189, 248, 0.35)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 14
+                    }}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                      <div
+                        style={{
+                          width: 34,
+                          height: 34,
+                          borderRadius: '50%',
+                          background: 'radial-gradient(circle, rgba(56,189,248,0.85), rgba(56,189,248,0.2))',
+                          border: '2px solid #38bdf8',
+                          transform: `scale(${scale.toFixed(2)})`,
+                          transition: 'transform 0.1s linear'
+                        }}
+                      />
+                      <div style={{ textAlign: 'left' }}>
+                        <div style={{ fontWeight: 700, fontSize: '.92rem', color: '#38bdf8' }}>
+                          🌬️ {phaseLabels[breathingPhaseState.phaseIndex]}
+                        </div>
+                        <div style={{ fontSize: '.76rem', color: 'var(--text-3)' }}>
+                          {activeBreathingTool.config.phases.join('-')}
+                        </div>
+                      </div>
+                    </div>
+                    <strong style={{ fontSize: '1.1rem', color: 'var(--text)' }}>
+                      {Math.ceil(breathingPhaseState.phaseRemainingSec)}s
+                    </strong>
+                  </div>
+                );
+              })()}
+
+              {activeReactionTool && (
+                <div
+                  style={{
+                    padding: '10px 18px',
+                    borderRadius: 12,
+                    background: reactionPrompt ? 'rgba(244, 114, 182, 0.2)' : 'var(--surface-2)',
+                    border: reactionPrompt ? '2px solid #f472b6' : '1px solid var(--border)',
+                    fontWeight: 700,
+                    fontSize: reactionPrompt ? '1.15rem' : '.86rem',
+                    color: reactionPrompt ? '#f472b6' : 'var(--text-3)',
+                    transition: 'all 0.15s ease'
+                  }}
+                >
+                  ⚡ {reactionPrompt ? reactionPrompt.text : (t('Tools.ReactionArmed') || `Reaction cues ready (${activeReactionTool.config.minSec}-${activeReactionTool.config.maxSec}s)`)}
+                </div>
+              )}
+
+              {activeRepCounter && (() => {
+                const count = repCountsByIdx[timerState.currentIdx] || 0;
+                const step = activeRepCounter.config.step || 1;
+                const target = activeRepCounter.config.target || 0;
+                return (
+                  <div
+                    style={{
+                      padding: '8px 14px',
+                      borderRadius: 12,
+                      background: 'var(--surface-2)',
+                      border: '1px solid rgba(67, 233, 123, 0.35)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 12,
+                      opacity: isLocked ? 0.45 : 1,
+                      pointerEvents: isLocked ? 'none' : 'auto'
+                    }}
+                  >
+                    <span style={{ fontSize: '.88rem', fontWeight: 600 }}>
+                      🔢 {activeRepCounter.config.unitLabel}:{' '}
+                      <strong style={{ color: '#43e97b', fontSize: '1.05rem' }}>{count}</strong>
+                      {target > 0 ? <span style={{ color: 'var(--text-3)' }}> / {target}</span> : null}
+                    </span>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-xs"
+                        disabled={count <= 0}
+                        onClick={() =>
+                          setRepCountsByIdx((prev) => ({
+                            ...prev,
+                            [timerState.currentIdx]: Math.max(0, (prev[timerState.currentIdx] || 0) - step)
+                          }))
+                        }
+                      >
+                        -{step}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-xs"
+                        onClick={() =>
+                          setRepCountsByIdx((prev) => ({
+                            ...prev,
+                            [timerState.currentIdx]: (prev[timerState.currentIdx] || 0) + step
+                          }))
+                        }
+                      >
+                        +{step}
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>

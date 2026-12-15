@@ -7,7 +7,11 @@ import {
   canonicalizeIntervalTools,
   cloneIntervalToolsFreshIds,
   getActiveMetronomeTool,
-  getPrimaryMetronomeTool
+  getPrimaryMetronomeTool,
+  getIntervalToolBadges,
+  getPeriodicCueEvents,
+  computePhaseState,
+  pickNextReactionCue
 } from '../../client/src/utils/intervalTools.js';
 import { flattenRoutineItems, normalizeItems } from '../../client/src/utils/routineCalculations.js';
 import {
@@ -154,5 +158,70 @@ test('template linking detects interval tool edits and propagates/unlinks identi
   assert.notEqual(afterProp[0].items[0].tools[0].id, updatedTemplate.items[0].tools[0].id);
   assert.equal(afterProp[1].items[0].tools[0].config.bpm, 120);
   assert.equal(afterProp[1].sourceTemplateId, undefined);
+});
+
+test('periodic_cue emits splits and 50% midpoint cues cleanly without duplicate collision', () => {
+  const cfg = { intervalSec: 20, midpointEnabled: true, midpointLabel: 'Switch side' };
+  // Interval length 60s -> splits at 20s, 40s, midpoint at 30s
+  const ev1 = getPeriodicCueEvents(19900, 20050, 60, cfg);
+  assert.equal(ev1.length, 1);
+  assert.equal(ev1[0].kind, 'interval');
+  assert.equal(ev1[0].stepSec, 20);
+
+  const evMid = getPeriodicCueEvents(29900, 30050, 60, cfg);
+  assert.equal(evMid.length, 1);
+  assert.equal(evMid[0].kind, 'midpoint');
+  assert.equal(evMid[0].label, 'Switch side');
+
+  // When intervalSec=30 and duration=60, midpoint is at 30s -> only midpoint fires (no double cue)
+  const evCollision = getPeriodicCueEvents(29900, 30050, 60, { intervalSec: 30, midpointEnabled: true });
+  assert.equal(evCollision.length, 1);
+  assert.equal(evCollision[0].kind, 'midpoint');
+});
+
+test('computePhaseState handles tempo_pacer and breathing_pacer multi-phase cycles', () => {
+  // 3-1-2-0 -> 6s total cycle
+  const pStart = computePhaseState([3, 1, 2, 0], 1500);
+  assert.equal(pStart.cycleIndex, 1);
+  assert.equal(pStart.phaseIndex, 0);
+  assert.equal(pStart.phaseProgress, 0.5);
+
+  const pHold = computePhaseState([3, 1, 2, 0], 3500);
+  assert.equal(pHold.phaseIndex, 1);
+
+  const pRep2Drive = computePhaseState([3, 1, 2, 0], 10500); // 6 + 4.5 = 10.5s -> cycle 2, phase 2
+  assert.equal(pRep2Drive.cycleIndex, 2);
+  assert.equal(pRep2Drive.phaseIndex, 2);
+
+  // 4-7-8-0 breathing -> 19s total cycle, skips zero duration phases cleanly
+  const bExhale = computePhaseState([4, 7, 8, 0], 12000);
+  assert.equal(bExhale.cycleSec, 19);
+  assert.equal(bExhale.phaseIndex, 2);
+});
+
+test('pickNextReactionCue, rep_counter normalization, and getIntervalToolBadges work for all tools', () => {
+  const cue = pickNextReactionCue({ minSec: 2, maxSec: 6, commands: 'Jab, Cross, Slip' }, () => 0.5);
+  assert.equal(cue.delayMs, 4000);
+  assert.equal(cue.command, 'Cross');
+
+  const interval = {
+    id: 'iv-all',
+    itemType: 'interval',
+    duration: 60,
+    unit: 'seconds',
+    type: 'work',
+    tools: [
+      createDefaultTool(TOOL_TYPES.METRONOME, { bpm: 130 }),
+      createDefaultTool(TOOL_TYPES.PERIODIC_CUE, { intervalSec: 15, midpointEnabled: true }),
+      createDefaultTool(TOOL_TYPES.TEMPO_PACER, { phases: [3, 1, 2, 0] }),
+      createDefaultTool(TOOL_TYPES.BREATHING_PACER, { phases: [4, 4, 4, 4] }),
+      createDefaultTool(TOOL_TYPES.REACTION_CUE, { minSec: 2, maxSec: 4 }),
+      createDefaultTool(TOOL_TYPES.REP_COUNTER, { unitLabel: 'Rounds', step: 1, target: 8 })
+    ]
+  };
+
+  const badges = getIntervalToolBadges(interval);
+  assert.equal(badges.length, 6);
+  assert.deepEqual(badges.map((b) => b.text), ['130 BPM', '15s · 50%', '3-1-2-0', '4-4-4-4', '2-4s', '8 Rounds']);
 });
 
