@@ -55,6 +55,7 @@ export default function CreateEditTemplate({ showToast }) {
   const [restBetweenRepsSec, setRestBetweenRepsSec] = useState(0);
   const [restAfterSectionSec, setRestAfterSectionSec] = useState(0);
   const [items, setItems] = useState([]);
+  const itemsRef = useRef([]);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(isEdit);
   const [propagateModal, setPropagateModal] = useState(null); // null | { body, linkedRoutines }
@@ -105,7 +106,9 @@ export default function CreateEditTemplate({ showToast }) {
         setRepetitions(Math.max(1, parseInt(tpl.repetitions, 10) || 1));
         setRestBetweenRepsSec(Math.max(0, parseInt(tpl.restBetweenRepsSec, 10) || 0));
         setRestAfterSectionSec(Math.max(0, parseInt(tpl.restAfterSectionSec, 10) || 0));
-        setItems(normalizeItems(tpl.items || []));
+        const loaded = normalizeItems(tpl.items || []);
+        itemsRef.current = loaded;
+        setItems(loaded);
       })
       .catch(() => {
         showToast('Failed to load section template.', 'error');
@@ -127,11 +130,11 @@ export default function CreateEditTemplate({ showToast }) {
   ]);
 
   const mutateTree = (fn) => {
-    setItems((prev) => {
-      const copy = JSON.parse(JSON.stringify(prev));
-      fn(copy);
-      return copy;
-    });
+    const copy = JSON.parse(JSON.stringify(itemsRef.current || []));
+    fn(copy);
+    itemsRef.current = copy;
+    setItems(copy);
+    return copy;
   };
 
   const getContainerListAtPath = (tree, path) => {
@@ -164,7 +167,7 @@ export default function CreateEditTemplate({ showToast }) {
     setModalOpen(true);
   };
 
-  const handleSaveInterval = (iv) => {
+  const handleSaveInterval = async (iv) => {
     const cleanInterval = {
       ...iv,
       id: iv.id || createId(),
@@ -176,7 +179,7 @@ export default function CreateEditTemplate({ showToast }) {
       tools: normalizeIntervalTools(iv.tools)
     };
 
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       if (targetPath == null || targetPath.length === 0) {
         const standaloneItem = { ...cleanInterval, itemType: 'interval' };
         if (editingIndex >= 0) {
@@ -198,10 +201,11 @@ export default function CreateEditTemplate({ showToast }) {
     });
 
     setModalOpen(false);
+    await persistTemplateNow(nextItems, { stayOnPage: true, allowPropagateModal: true, silent: false });
   };
 
   const handleDeleteIntervals = (indices, path = null) => {
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       if (path == null || path.length === 0) {
         const filtered = tree.filter((_, i) => !indices.includes(i));
         tree.length = 0;
@@ -215,21 +219,28 @@ export default function CreateEditTemplate({ showToast }) {
         }
       }
     });
+    if (isEdit) {
+      persistTemplateNow(nextItems, { stayOnPage: true, allowPropagateModal: false, silent: true });
+    }
   };
 
   const handleDuplicateInterval = (intervalIdx, path = null) => {
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       const container = getContainerListAtPath(tree, path);
       if (container && container[intervalIdx]) {
         const src = container[intervalIdx];
         const clone = {
           ...src,
           id: createId(),
-          images: Array.isArray(src.images) ? src.images.map((img) => ({ ...img, id: createId() })) : []
+          images: Array.isArray(src.images) ? src.images.map((img) => ({ ...img, id: createId() })) : [],
+          tools: cloneIntervalToolsFreshIds(src.tools || [])
         };
         container.splice(intervalIdx + 1, 0, clone);
       }
     });
+    if (isEdit) {
+      persistTemplateNow(nextItems, { stayOnPage: true, allowPropagateModal: false, silent: true });
+    }
   };
 
   // ── Section Actions ───────────────────────────────
@@ -242,7 +253,9 @@ export default function CreateEditTemplate({ showToast }) {
       description: '',
       items: []
     };
-    setItems((prev) => [...prev, newSection]);
+    const nextItems = [...(itemsRef.current || []), newSection];
+    itemsRef.current = nextItems;
+    setItems(nextItems);
   };
 
   const handleAddSubsection = (parentPath, nextDepth) => {
@@ -267,7 +280,7 @@ export default function CreateEditTemplate({ showToast }) {
   };
 
   const handleUpdateSectionName = (path, newName) => {
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       if (!path || path.length === 0) return;
       let current = tree;
       for (let i = 0; i < path.length - 1; i++) {
@@ -279,10 +292,13 @@ export default function CreateEditTemplate({ showToast }) {
         targetSec.name = newName;
       }
     });
+    if (isEdit) {
+      persistTemplateNow(nextItems, { stayOnPage: true, allowPropagateModal: false, silent: true });
+    }
   };
 
   const handleDuplicateSection = (path) => {
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       if (!path || path.length === 0) return;
       let current = tree;
       for (let i = 0; i < path.length - 1; i++) {
@@ -297,10 +313,13 @@ export default function CreateEditTemplate({ showToast }) {
       }
     });
     showToast('Section duplicated!', 'success');
+    if (isEdit) {
+      persistTemplateNow(nextItems, { stayOnPage: true, allowPropagateModal: false, silent: true });
+    }
   };
 
   const handleDeleteSection = (path) => {
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       if (!path || path.length === 0) return;
       let current = tree;
       for (let i = 0; i < path.length - 1; i++) {
@@ -310,6 +329,9 @@ export default function CreateEditTemplate({ showToast }) {
       const targetIdx = path[path.length - 1];
       current.splice(targetIdx, 1);
     });
+    if (isEdit) {
+      persistTemplateNow(nextItems, { stayOnPage: true, allowPropagateModal: false, silent: true });
+    }
   };
 
   const handleUpdateSectionProps = (path, patch) => {
@@ -327,10 +349,16 @@ export default function CreateEditTemplate({ showToast }) {
     });
   };
 
-  const handleReorder = (newItems) => setItems(newItems);
+  const handleReorder = (newItems) => {
+    itemsRef.current = newItems;
+    setItems(newItems);
+    if (isEdit) {
+      persistTemplateNow(newItems, { stayOnPage: true, allowPropagateModal: false, silent: true });
+    }
+  };
 
   const handleReorderAtPath = (path, newChildren) => {
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       if (!path || path.length === 0) return;
       let current = tree;
       for (let i = 0; i < path.length - 1; i++) {
@@ -342,6 +370,9 @@ export default function CreateEditTemplate({ showToast }) {
         targetSec.items = newChildren;
       }
     });
+    if (isEdit) {
+      persistTemplateNow(nextItems, { stayOnPage: true, allowPropagateModal: false, silent: true });
+    }
   };
 
   // ── Template Insertion ────────────────────────────
@@ -369,7 +400,7 @@ export default function CreateEditTemplate({ showToast }) {
       items: (template.items || []).map(cloneSubtreeWithNewIds)
     };
 
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       if (pickerTargetPath == null || pickerTargetPath.length === 0) {
         tree.push(clonedSection);
       } else {
@@ -381,19 +412,27 @@ export default function CreateEditTemplate({ showToast }) {
     });
 
     showToast('Section template inserted!', 'success');
+    if (isEdit) {
+      persistTemplateNow(nextItems, { stayOnPage: true, allowPropagateModal: false, silent: true });
+    }
   };
 
-  const executeSaveTemplate = async (body) => {
+  const executeSaveTemplate = async (body, { stayOnPage = false, silent = false } = {}) => {
     setSaving(true);
     try {
+      let savedTpl = null;
       if (isEdit) {
-        await updateSectionTemplate(id, { ...body, propagateToRoutines: true });
-        showToast(t('Toast.SuccessTemplateUpdated') || 'Section template updated!', 'success');
+        savedTpl = await updateSectionTemplate(id, { ...body, propagateToRoutines: true });
+        if (!silent) showToast(t('Toast.SuccessTemplateUpdated') || 'Section template updated!', 'success');
       } else {
-        await createSectionTemplate(body);
-        showToast(t('Toast.SuccessTemplateSaved') || 'Section template created!', 'success');
+        savedTpl = await createSectionTemplate(body);
+        if (!silent) showToast(t('Toast.SuccessTemplateSaved') || 'Section template created!', 'success');
       }
-      navigate('/manage?tab=templates');
+      if (!stayOnPage) {
+        navigate('/manage?tab=templates');
+      } else if (!isEdit && savedTpl?.id) {
+        navigate(`/templates/edit/${savedTpl.id}`, { replace: true });
+      }
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -401,14 +440,27 @@ export default function CreateEditTemplate({ showToast }) {
     }
   };
 
-  // Save
-  const handleSave = async () => {
+  const persistTemplateNow = async (
+    targetItems,
+    { stayOnPage = true, allowPropagateModal = true, silent = false } = {}
+  ) => {
     if (!name.trim()) {
-      setNameError(t('Toast.ErrorNameRequired') || 'Name is required.');
+      if (!stayOnPage) setNameError(t('Toast.ErrorNameRequired') || 'Name is required.');
       return;
     }
-    if (stats.intervalCount === 0) {
-      showToast(t('Toast.ErrorNoIntervals') || 'Add at least one interval.', 'error');
+    const targetStats = getRoutineStats([
+      {
+        id: id || 'tpl-preview',
+        itemType: 'section',
+        name: name || 'Template',
+        repetitions,
+        restBetweenRepsSec,
+        restAfterSectionSec,
+        items: targetItems
+      }
+    ]);
+    if (targetStats.intervalCount === 0) {
+      if (!stayOnPage) showToast(t('Toast.ErrorNoIntervals') || 'Add at least one interval.', 'error');
       return;
     }
 
@@ -419,18 +471,31 @@ export default function CreateEditTemplate({ showToast }) {
       repetitions: Math.max(1, parseInt(repetitions, 10) || 1),
       restBetweenRepsSec: Math.max(0, parseInt(restBetweenRepsSec, 10) || 0),
       restAfterSectionSec: Math.max(0, parseInt(restAfterSectionSec, 10) || 0),
-      items
+      items: targetItems
     };
 
     if (isEdit) {
       const linkedRoutines = await getRoutinesLinkedToTemplate(id).catch(() => []);
       if (linkedRoutines.length > 0) {
-        setPropagateModal({ body, linkedRoutines });
+        if (!allowPropagateModal) {
+          // Never propagate silently to linked routines without confirmation
+          return;
+        }
+        setPropagateModal({ body, linkedRoutines, stayOnPage });
         return;
       }
     }
 
-    await executeSaveTemplate(body);
+    await executeSaveTemplate(body, { stayOnPage, silent });
+  };
+
+  // Save
+  const handleSave = async () => {
+    await persistTemplateNow(itemsRef.current || items, {
+      stayOnPage: false,
+      allowPropagateModal: true,
+      silent: false
+    });
   };
 
   if (loading) {
@@ -691,9 +756,12 @@ export default function CreateEditTemplate({ showToast }) {
                 className="btn btn-primary"
                 disabled={saving}
                 onClick={async () => {
-                  const body = propagateModal.body;
+                  const payload = propagateModal;
                   setPropagateModal(null);
-                  await executeSaveTemplate(body);
+                  await executeSaveTemplate(payload.body, {
+                    stayOnPage: Boolean(payload.stayOnPage),
+                    silent: false
+                  });
                 }}
               >
                 ✓ {t('TemplateLink.PropagateConfirm') || 'Propagate & Save'}

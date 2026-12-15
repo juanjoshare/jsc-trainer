@@ -76,6 +76,8 @@ export default function CreateEditRoutine({ showToast }) {
   const [coverImage, setCoverImage] = useState(null);
   const [timestamps, setTimestamps] = useState({ createdAt: null, updatedAt: null });
   const [items, setItems] = useState([]);
+  const itemsRef = useRef([]);
+  const propSaveTimerRef = useRef(null);
   const [schedule, setSchedule] = useState(null);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(isEdit);
@@ -158,7 +160,9 @@ export default function CreateEditRoutine({ showToast }) {
         setVisibility(r.visibility === 'shared' ? 'shared' : 'private');
         setCoverImage(r.coverImage || null);
         setTimestamps({ createdAt: r.createdAt || null, updatedAt: r.updatedAt || null });
-        setItems(normalizeItems(r));
+        const loadedItems = normalizeItems(r);
+        itemsRef.current = loadedItems;
+        setItems(loadedItems);
         setSchedule(r.schedule);
       })
       .catch(() => {
@@ -195,13 +199,13 @@ export default function CreateEditRoutine({ showToast }) {
   const stats = getRoutineStats(items);
 
   // ── Recursive Tree State Mutators ─────────────────
-  // Helper to mutate an item at path: []
+  // Helper to mutate items synchronously and keep itemsRef up to date
   const mutateTree = (fn) => {
-    setItems((prev) => {
-      const copy = JSON.parse(JSON.stringify(prev));
-      fn(copy);
-      return copy;
-    });
+    const copy = JSON.parse(JSON.stringify(itemsRef.current || []));
+    fn(copy);
+    itemsRef.current = copy;
+    setItems(copy);
+    return copy;
   };
 
   const getContainerListAtPath = (tree, path) => {
@@ -234,7 +238,7 @@ export default function CreateEditRoutine({ showToast }) {
     setModalOpen(true);
   };
 
-  const handleSaveInterval = (iv) => {
+  const handleSaveInterval = async (iv) => {
     const cleanInterval = {
       ...iv,
       id: iv.id || createId(),
@@ -246,7 +250,7 @@ export default function CreateEditRoutine({ showToast }) {
       tools: normalizeIntervalTools(iv.tools)
     };
 
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       if (targetPath == null || targetPath.length === 0) {
         // Standalone interval at root
         const standaloneItem = { ...cleanInterval, itemType: 'interval' };
@@ -269,10 +273,11 @@ export default function CreateEditRoutine({ showToast }) {
     });
 
     setModalOpen(false);
+    await persistRoutineNow(nextItems, { stayOnPage: true, allowLinkModal: true, silent: false });
   };
 
   const handleDeleteIntervals = (indices, path = null) => {
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       if (path == null || path.length === 0) {
         // Standalone at root
         const filtered = tree.filter((_, i) => !indices.includes(i));
@@ -287,21 +292,28 @@ export default function CreateEditRoutine({ showToast }) {
         }
       }
     });
+    if (isEdit) {
+      persistRoutineNow(nextItems, { stayOnPage: true, allowLinkModal: false, silent: true });
+    }
   };
 
   const handleDuplicateInterval = (intervalIdx, path = null) => {
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       const container = getContainerListAtPath(tree, path);
       if (container && container[intervalIdx]) {
         const src = container[intervalIdx];
         const clone = {
           ...src,
           id: createId(),
-          images: Array.isArray(src.images) ? src.images.map((img) => ({ ...img, id: createId() })) : []
+          images: Array.isArray(src.images) ? src.images.map((img) => ({ ...img, id: createId() })) : [],
+          tools: cloneIntervalToolsFreshIds(src.tools || [])
         };
         container.splice(intervalIdx + 1, 0, clone);
       }
     });
+    if (isEdit) {
+      persistRoutineNow(nextItems, { stayOnPage: true, allowLinkModal: false, silent: true });
+    }
   };
 
   // ── Section Actions ───────────────────────────────
@@ -314,7 +326,9 @@ export default function CreateEditRoutine({ showToast }) {
       description: '',
       items: []
     };
-    setItems((prev) => [...prev, newSection]);
+    const nextItems = [...(itemsRef.current || []), newSection];
+    itemsRef.current = nextItems;
+    setItems(nextItems);
   };
 
   const handleAddSubsection = (parentPath, nextDepth) => {
@@ -339,7 +353,7 @@ export default function CreateEditRoutine({ showToast }) {
   };
 
   const handleUpdateSectionName = (path, newName) => {
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       if (!path || path.length === 0) return;
       let current = tree;
       for (let i = 0; i < path.length - 1; i++) {
@@ -351,10 +365,13 @@ export default function CreateEditRoutine({ showToast }) {
         targetSec.name = newName;
       }
     });
+    if (isEdit) {
+      persistRoutineNow(nextItems, { stayOnPage: true, allowLinkModal: false, silent: true });
+    }
   };
 
   const handleDuplicateSection = (path) => {
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       if (!path || path.length === 0) return;
       let current = tree;
       for (let i = 0; i < path.length - 1; i++) {
@@ -369,10 +386,13 @@ export default function CreateEditRoutine({ showToast }) {
       }
     });
     showToast('Section duplicated!', 'success');
+    if (isEdit) {
+      persistRoutineNow(nextItems, { stayOnPage: true, allowLinkModal: false, silent: true });
+    }
   };
 
   const handleDeleteSection = (path) => {
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       if (!path || path.length === 0) return;
       let current = tree;
       for (let i = 0; i < path.length - 1; i++) {
@@ -382,10 +402,13 @@ export default function CreateEditRoutine({ showToast }) {
       const targetIdx = path[path.length - 1];
       current.splice(targetIdx, 1);
     });
+    if (isEdit) {
+      persistRoutineNow(nextItems, { stayOnPage: true, allowLinkModal: false, silent: true });
+    }
   };
 
   const handleUpdateSectionProps = (path, patch) => {
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       if (!path || path.length === 0) return;
       let current = tree;
       for (let i = 0; i < path.length - 1; i++) {
@@ -397,12 +420,24 @@ export default function CreateEditRoutine({ showToast }) {
         Object.assign(targetSec, patch);
       }
     });
+    if (isEdit) {
+      clearTimeout(propSaveTimerRef.current);
+      propSaveTimerRef.current = setTimeout(() => {
+        persistRoutineNow(nextItems, { stayOnPage: true, allowLinkModal: false, silent: true });
+      }, 450);
+    }
   };
 
-  const handleReorder = (newItems) => setItems(newItems);
+  const handleReorder = (newItems) => {
+    itemsRef.current = newItems;
+    setItems(newItems);
+    if (isEdit) {
+      persistRoutineNow(newItems, { stayOnPage: true, allowLinkModal: false, silent: true });
+    }
+  };
 
   const handleReorderAtPath = (path, newChildren) => {
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       if (!path || path.length === 0) return;
       let current = tree;
       for (let i = 0; i < path.length - 1; i++) {
@@ -414,6 +449,9 @@ export default function CreateEditRoutine({ showToast }) {
         targetSec.items = newChildren;
       }
     });
+    if (isEdit) {
+      persistRoutineNow(nextItems, { stayOnPage: true, allowLinkModal: false, silent: true });
+    }
   };
 
   // ── Section Templates Handling ────────────────────
@@ -455,7 +493,7 @@ export default function CreateEditRoutine({ showToast }) {
       items: (template.items || []).map(cloneSubtreeWithNewIds)
     };
 
-    mutateTree((tree) => {
+    const nextItems = mutateTree((tree) => {
       if (pickerTargetPath == null || pickerTargetPath.length === 0) {
         tree.push(clonedSection);
       } else {
@@ -467,12 +505,17 @@ export default function CreateEditRoutine({ showToast }) {
     });
 
     showToast('Section template inserted!', 'success');
+    if (isEdit) {
+      persistRoutineNow(nextItems, { stayOnPage: true, allowLinkModal: false, silent: true });
+    }
   };
 
   const handleDeleteTemplate = async (tplId) => {
     try {
       await deleteSectionTemplate(tplId);
-      setItems((prev) => unlinkTemplateIdInTree(prev, tplId).items);
+      const nextUnlinked = unlinkTemplateIdInTree(itemsRef.current || [], tplId).items;
+      itemsRef.current = nextUnlinked;
+      setItems(nextUnlinked);
       showToast(t('Toast.SuccessTemplateDeleted') || 'Template deleted.', 'success');
       const [updatedTpls, updatedRoutines] = await Promise.all([getSectionTemplates(), getRoutines()]);
       setTemplates(updatedTpls);
@@ -491,11 +534,16 @@ export default function CreateEditRoutine({ showToast }) {
     });
   };
 
-  const handleConfirmUnlinkSection = () => {
+  const handleConfirmUnlinkSection = async () => {
     if (!unlinkModal) return;
-    setItems((prev) => unlinkSectionAtPath(prev, unlinkModal.path));
+    const nextItems = unlinkSectionAtPath(itemsRef.current || [], unlinkModal.path);
+    itemsRef.current = nextItems;
+    setItems(nextItems);
     setUnlinkModal(null);
     showToast(t('TemplateLink.UnlinkedSuccess') || 'Section unlinked from template.', 'info');
+    if (isEdit) {
+      await persistRoutineNow(nextItems, { stayOnPage: true, allowLinkModal: false, silent: true });
+    }
   };
 
   // ── Import / Export (JSON & CSV) ──────────────────
@@ -572,6 +620,7 @@ export default function CreateEditRoutine({ showToast }) {
         setIsFavorite(Boolean(parsed.isFavorite));
         setVisibility(parsed.visibility === 'shared' ? 'shared' : 'private');
         setCoverImage(parsed.coverImage || null);
+        itemsRef.current = normalized;
         setItems(normalized);
         setSchedule(parsed.schedule || null);
         showToast('Routine imported successfully! Review and save.', 'success');
@@ -596,7 +645,7 @@ export default function CreateEditRoutine({ showToast }) {
     }
   };
 
-  const executeSaveRoutine = async (baseBody, decisions = []) => {
+  const executeSaveRoutine = async (baseBody, decisions = [], { stayOnPage = false, silent = false } = {}) => {
     setSaving(true);
     try {
       let workingItems = baseBody.items;
@@ -629,14 +678,29 @@ export default function CreateEditRoutine({ showToast }) {
         items: workingItems
       };
 
+      let savedRoutine = null;
       if (isEdit) {
-        await updateRoutine(id, finalBody);
-        showToast(t('Toast.SuccessRoutineUpdated'), 'success');
+        savedRoutine = await updateRoutine(id, finalBody);
+        if (!silent) showToast(t('Toast.SuccessRoutineUpdated'), 'success');
       } else {
-        await createRoutine(finalBody);
-        showToast(t('Toast.SuccessRoutineCreated'), 'success');
+        savedRoutine = await createRoutine(finalBody);
+        if (!silent) showToast(t('Toast.SuccessRoutineCreated'), 'success');
       }
-      navigate('/manage');
+
+      itemsRef.current = workingItems;
+      setItems(workingItems);
+
+      if (decisions.length > 0) {
+        const [updatedTpls, updatedRoutines] = await Promise.all([getSectionTemplates(), getRoutines()]);
+        setTemplates(updatedTpls);
+        setAllRoutines(updatedRoutines);
+      }
+
+      if (!stayOnPage) {
+        navigate('/manage');
+      } else if (!isEdit && savedRoutine?.id) {
+        navigate(`/edit/${savedRoutine.id}`, { replace: true });
+      }
     } catch (err) {
       showToast(err.message, 'error');
     } finally {
@@ -644,10 +708,12 @@ export default function CreateEditRoutine({ showToast }) {
     }
   };
 
-  // Save
-  const handleSave = async () => {
+  const persistRoutineNow = async (
+    targetItems,
+    { stayOnPage = true, allowLinkModal = true, silent = false } = {}
+  ) => {
     if (!name.trim()) {
-      setNameError(t('Toast.ErrorNameRequired'));
+      if (!stayOnPage) setNameError(t('Toast.ErrorNameRequired'));
       return;
     }
     if (nameError) return;
@@ -656,9 +722,9 @@ export default function CreateEditRoutine({ showToast }) {
       .map((s) => s.trim())
       .filter(Boolean);
 
-    const validationErrors = validateRoutineStructure({ name, items });
+    const validationErrors = validateRoutineStructure({ name, items: targetItems });
     if (validationErrors.length > 0) {
-      showToast(validationErrors[0], 'error');
+      if (!stayOnPage) showToast(validationErrors[0], 'error');
       return;
     }
 
@@ -671,12 +737,12 @@ export default function CreateEditRoutine({ showToast }) {
       isFavorite,
       visibility,
       coverImage,
-      items,
+      items: targetItems,
       schedule
     };
 
     // Detect any linked sections whose structure changed compared to their source template
-    const linkedSections = collectLinkedSections(items);
+    const linkedSections = collectLinkedSections(targetItems);
     const modifiedLinked = [];
     for (const ls of linkedSections) {
       const tpl = templatesById[ls.templateId];
@@ -687,6 +753,10 @@ export default function CreateEditRoutine({ showToast }) {
     }
 
     if (modifiedLinked.length > 0) {
+      if (!allowLinkModal) {
+        // Defer silent auto-save when a linked section differs so we never bypass explicit confirmation
+        return;
+      }
       try {
         const latestRoutines = await getRoutines();
         setAllRoutines(latestRoutines);
@@ -698,7 +768,7 @@ export default function CreateEditRoutine({ showToast }) {
           otherRoutines: findRoutinesUsingTemplate(latestRoutines, tpl.id, isEdit ? id : null),
           choice: 'propagate'
         }));
-        setLinkDecisionModal({ baseBody, changes });
+        setLinkDecisionModal({ baseBody, changes, stayOnPage });
         return;
       } catch (err) {
         showToast(err.message, 'error');
@@ -706,7 +776,16 @@ export default function CreateEditRoutine({ showToast }) {
       }
     }
 
-    await executeSaveRoutine(baseBody, []);
+    await executeSaveRoutine(baseBody, [], { stayOnPage, silent });
+  };
+
+  // Save
+  const handleSave = async () => {
+    await persistRoutineNow(itemsRef.current || items, {
+      stayOnPage: false,
+      allowLinkModal: true,
+      silent: false
+    });
   };
 
   if (loading) {
@@ -1148,7 +1227,10 @@ export default function CreateEditRoutine({ showToast }) {
                 onClick={async () => {
                   const payload = linkDecisionModal;
                   setLinkDecisionModal(null);
-                  await executeSaveRoutine(payload.baseBody, payload.changes);
+                  await executeSaveRoutine(payload.baseBody, payload.changes, {
+                    stayOnPage: Boolean(payload.stayOnPage),
+                    silent: false
+                  });
                 }}
               >
                 ✓ {t('TemplateLink.ConfirmAndSave') || 'Confirm & Save'}
