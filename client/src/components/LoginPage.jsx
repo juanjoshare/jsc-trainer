@@ -8,8 +8,12 @@ export default function LoginPage() {
   const { t } = useConfig();
   const googleBtnRef = useRef(null);
   const hasClientId = !!googleClientId;
+  const allowDevConfig =
+    Boolean(import.meta.env?.DEV) ||
+    (typeof window !== 'undefined' && window.location.search.includes('devConfig=1'));
   const [showConfigId, setShowConfigId] = useState(!hasClientId);
   const [inputClientId, setInputClientId] = useState(googleClientId || '');
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
 
   useEffect(() => {
     if (!hasClientId) return;
@@ -100,7 +104,7 @@ export default function LoginPage() {
               { n: 1, text: 'Ve a ', link: 'https://console.cloud.google.com', label: 'Google Cloud Console' },
               { n: 2, text: 'Crea un proyecto o selecciona uno existente.' },
               { n: 3, text: 'Ve a APIs & Services → Credentials → Create Credentials → OAuth 2.0 Client ID.' },
-              { n: 4, text: 'Elige "Web application". En "Authorized JavaScript origins" añade:', extra: [`http://localhost:5173`, `http://192.168.0.177:8017`] },
+              { n: 4, text: 'Elige "Web application". En "Authorized JavaScript origins" añade:', extra: [currentOrigin] },
               { n: 5, text: 'Copia el "Client ID" generado (termina en .apps.googleusercontent.com) y pégalo abajo.' }
             ].map((step) => (
               <div key={step.n} style={{ display: 'flex', gap: '12px' }}>
@@ -155,34 +159,38 @@ export default function LoginPage() {
             )}
           </div>
 
-          {/* Option to change Client ID */}
-          <div style={{ position: 'relative', zIndex: 2, marginTop: '20px' }}>
-            <button
-              className="btn btn-ghost btn-sm"
-              onClick={() => setShowConfigId(!showConfigId)}
-              style={{ fontSize: '.78rem', color: 'var(--text-3)' }}
-            >
-              ⚙️ {showConfigId ? t('Auth.HideGcpConfig') : t('Auth.ShowGcpConfig')}
-            </button>
+          {/* Developer option to override Client ID (hidden in production unless ?devConfig=1) */}
+          {allowDevConfig && (
+            <div style={{ position: 'relative', zIndex: 2, marginTop: '20px' }}>
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                onClick={() => setShowConfigId(!showConfigId)}
+                style={{ fontSize: '.78rem', color: 'var(--text-3)' }}
+              >
+                {showConfigId ? t('Auth.HideGcpConfig') : t('Auth.ShowGcpConfig')}
+              </button>
 
-            {showConfigId && (
-              <form onSubmit={handleSaveId} className="card" style={{ marginTop: '12px', maxWidth: '420px', textAlign: 'left', padding: '14px' }}>
-                <div className="form-group" style={{ marginBottom: '10px' }}>
-                  <label className="form-label">Google OAuth Client ID</label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    value={inputClientId}
-                    onChange={(e) => setInputClientId(e.target.value)}
-                    placeholder="xxxxxxxxxx.apps.googleusercontent.com"
-                  />
-                </div>
-                <button type="submit" className="btn btn-primary btn-sm" style={{ width: '100%', justifyContent: 'center' }}>
-                  {t('Auth.SaveClientId')}
-                </button>
-              </form>
-            )}
-          </div>
+              {showConfigId && (
+                <form onSubmit={handleSaveId} className="card" style={{ marginTop: '12px', maxWidth: '420px', textAlign: 'left', padding: '14px' }}>
+                  <div className="form-group" style={{ marginBottom: '10px' }}>
+                    <label className="form-label" htmlFor="dev-gcp-client-id">Google OAuth Client ID</label>
+                    <input
+                      id="dev-gcp-client-id"
+                      type="text"
+                      className="form-input"
+                      value={inputClientId}
+                      onChange={(e) => setInputClientId(e.target.value)}
+                      placeholder="xxxxxxxxxx.apps.googleusercontent.com"
+                    />
+                  </div>
+                  <button type="submit" className="btn btn-primary btn-sm" style={{ width: '100%', justifyContent: 'center' }}>
+                    {t('Auth.SaveClientId')}
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
         </>
       )}
 

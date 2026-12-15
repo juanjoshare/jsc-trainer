@@ -1,13 +1,25 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { useConfig, DEFAULT_INTERVAL_TYPES, normalizeIntervalTypes } from '../contexts/ConfigContext';
 import { useAuth } from '../contexts/AuthContext';
-import { getSectionTemplates, deleteSectionTemplate, getRoutinesLinkedToTemplate } from '../api';
-import { calculateSectionDuration, formatDuration } from '../utils/routineCalculations';
 import { SOUND_OPTIONS, playSoundByKey } from '../sounds';
 import { speakText } from '../utils/speechService';
 import { adsService } from '../services/adsService';
 import { getProductAnalyticsSummary } from '../services/analyticsService';
+import Modal from '../components/Modal';
+import {
+  VolumeIcon,
+  TrashIcon,
+  CloseIcon,
+  FolderIcon,
+  ShieldIcon,
+  SaveIcon,
+  SettingsIcon,
+  LogoutIcon,
+  RotateCcwIcon,
+  PlusIcon,
+  CheckIcon
+} from '../components/Icons';
 
 const ICON_PRESETS = ['⚡', '🔥', '💧', '🚶', '🌬️', '❄️', '⏳', '✨', '🥊', '🏃', '🏋️', '🧘'];
 const VISUAL_BEHAVIORS = ['standard', 'pulse', 'calm', 'alert'];
@@ -19,19 +31,32 @@ const PRESET_COLORS = [
   '#818cf8', '#fb7185', '#c084fc', '#94a3b8'
 ];
 
-function ColorDropdown({ selectedColor, onSelect }) {
+function ColorDropdown({ selectedColor, onSelect, label = 'Choose color' }) {
   const [isOpen, setIsOpen] = useState(false);
-  
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onEsc = (e) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => window.removeEventListener('keydown', onEsc);
+  }, [isOpen]);
+
   return (
     <div style={{ position: 'relative', flexShrink: 0 }}>
-      <button 
+      <button
+        type="button"
+        aria-label={label}
+        aria-expanded={isOpen}
+        aria-haspopup="listbox"
         onClick={() => setIsOpen(!isOpen)}
         style={{
-          width: '42px',
-          height: '42px',
+          width: '44px',
+          height: '44px',
           padding: 0,
           backgroundColor: selectedColor,
-          border: '1px solid rgba(255,255,255,0.1)',
+          border: '1px solid var(--border-hover)',
           borderRadius: 'var(--radius-sm)',
           cursor: 'pointer',
           boxShadow: '0 2px 8px rgba(0,0,0,0.2)',
@@ -40,59 +65,58 @@ function ColorDropdown({ selectedColor, onSelect }) {
           justifyContent: 'center',
           transition: 'transform 0.1s ease'
         }}
-        onMouseDown={(e) => e.preventDefault()} // Prevent focus stealing if needed
       >
         <div style={{
           width: '12px',
           height: '12px',
           borderRadius: '50%',
-          border: '2px solid rgba(255,255,255,0.8)',
+          border: '2px solid rgba(255,255,255,0.9)',
           pointerEvents: 'none'
         }} />
       </button>
 
       {isOpen && (
         <>
-          <div 
-            style={{ position: 'fixed', inset: 0, zIndex: 998 }} 
-            onClick={() => setIsOpen(false)} 
+          <div
+            style={{ position: 'fixed', inset: 0, zIndex: 998 }}
+            onClick={() => setIsOpen(false)}
           />
-          <div style={{
-            position: 'absolute',
-            top: '48px',
-            left: '0',
-            zIndex: 999,
-            backgroundColor: 'var(--surface-3)',
-            border: '1px solid var(--border-hover)',
-            borderRadius: 'var(--radius-sm)',
-            padding: '10px',
-            display: 'grid',
-            gridTemplateColumns: 'repeat(4, 30px)',
-            gap: '8px',
-            boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
-            animation: 'scaleIn'
-          }}>
-            {PRESET_COLORS.map(c => (
+          <div
+            role="listbox"
+            aria-label={label}
+            style={{
+              position: 'absolute',
+              top: '50px',
+              left: '0',
+              zIndex: 999,
+              backgroundColor: 'var(--surface)',
+              border: '1px solid var(--border-hover)',
+              borderRadius: 'var(--radius-sm)',
+              padding: '10px',
+              display: 'grid',
+              gridTemplateColumns: 'repeat(4, 34px)',
+              gap: '8px',
+              boxShadow: 'var(--shadow)',
+              animation: 'scaleIn 0.16s ease'
+            }}
+          >
+            {PRESET_COLORS.map((c) => (
               <button
                 key={c}
+                type="button"
+                role="option"
+                aria-selected={selectedColor === c}
+                aria-label={`Color ${c}`}
                 onClick={() => { onSelect(c); setIsOpen(false); }}
                 style={{
-                  width: '30px',
-                  height: '30px',
+                  width: '34px',
+                  height: '34px',
                   backgroundColor: c,
-                  border: selectedColor === c ? '2px solid white' : '1px solid rgba(255,255,255,0.1)',
+                  border: selectedColor === c ? '2px solid var(--text)' : '1px solid var(--border)',
                   borderRadius: '6px',
                   cursor: 'pointer',
                   padding: 0,
                   transition: 'transform 0.1s ease'
-                }}
-                onMouseEnter={(e) => {
-                  e.target.style.transform = 'scale(1.1)';
-                  e.target.style.zIndex = '1';
-                }}
-                onMouseLeave={(e) => {
-                  e.target.style.transform = 'scale(1)';
-                  e.target.style.zIndex = '0';
                 }}
               />
             ))}
@@ -134,52 +158,78 @@ export default function Config({ showToast }) {
   const [confirmOnFinish, setConfirmOnFinish] = useState(config?.confirmOnFinish ?? true);
   const [activities, setActivities] = useState(config?.activities || []);
   const [intervalTypes, setIntervalTypes] = useState(config?.intervalTypes || []);
-  const [sectionTemplates, setSectionTemplates] = useState([]);
-  const [deleteTemplateModal, setDeleteTemplateModal] = useState(null);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    getSectionTemplates()
-      .then(setSectionTemplates)
-      .catch((err) => console.error('Failed to load templates in Config:', err));
-  }, []);
-
-  const handleRequestDeleteSectionTemplate = async (tpl) => {
-    const linkedRoutines = await getRoutinesLinkedToTemplate(tpl.id).catch(() => []);
-    setDeleteTemplateModal({ tpl, linkedRoutines });
-  };
-
-  const handleDeleteSectionTemplate = async (tplId) => {
-    try {
-      await deleteSectionTemplate(tplId);
-      showToast(t('Toast.SuccessTemplateDeleted'), 'success');
-      const updated = await getSectionTemplates();
-      setSectionTemplates(updated);
-      setDeleteTemplateModal(null);
-    } catch (err) {
-      showToast(err.message, 'error');
-    }
+  const resetFromConfig = (cfg) => {
+    if (!cfg) return;
+    setLanguage(cfg.language);
+    setTheme(cfg.theme || 'obsidian');
+    document.documentElement.setAttribute('data-theme', cfg.theme || 'obsidian');
+    setTimerSize(cfg.timerSize || 'large');
+    setPrepTimeSec(cfg.prepTimeSec ?? 5);
+    setPreChangeWarningSec(cfg.preChangeWarningSec ?? 3);
+    setSoundEnabled(cfg.soundEnabled ?? true);
+    setSoundVolume(cfg.soundVolume ?? 0.8);
+    setVoiceEnabled(cfg.voiceEnabled ?? false);
+    setVoiceVolume(cfg.voiceVolume ?? 0.9);
+    setVoiceTimeRemaining(cfg.voiceTimeRemaining ?? false);
+    setVibrationEnabled(cfg.vibrationEnabled ?? true);
+    setKeepAwake(cfg.keepAwake ?? true);
+    setConfirmOnFinish(cfg.confirmOnFinish ?? true);
+    setActivities([...cfg.activities]);
+    setIntervalTypes(normalizeIntervalTypes(cfg.intervalTypes));
   };
 
   useEffect(() => {
-    if (config) {
-      setLanguage(config.language);
-      setTheme(config.theme || 'obsidian');
-      setTimerSize(config.timerSize || 'large');
-      setPrepTimeSec(config.prepTimeSec ?? 5);
-      setPreChangeWarningSec(config.preChangeWarningSec ?? 3);
-      setSoundEnabled(config.soundEnabled ?? true);
-      setSoundVolume(config.soundVolume ?? 0.8);
-      setVoiceEnabled(config.voiceEnabled ?? false);
-      setVoiceVolume(config.voiceVolume ?? 0.9);
-      setVoiceTimeRemaining(config.voiceTimeRemaining ?? false);
-      setVibrationEnabled(config.vibrationEnabled ?? true);
-      setKeepAwake(config.keepAwake ?? true);
-      setConfirmOnFinish(config.confirmOnFinish ?? true);
-      setActivities([...config.activities]);
-      setIntervalTypes(normalizeIntervalTypes(config.intervalTypes));
-    }
-  }, [config, t]);
+    resetFromConfig(config);
+  }, [config]);
+
+  const hasUnsavedChanges = useMemo(() => {
+    if (!config) return false;
+    return (
+      language !== config.language ||
+      theme !== (config.theme || 'obsidian') ||
+      timerSize !== (config.timerSize || 'large') ||
+      Number(prepTimeSec) !== Number(config.prepTimeSec ?? 5) ||
+      Number(preChangeWarningSec) !== Number(config.preChangeWarningSec ?? 3) ||
+      soundEnabled !== (config.soundEnabled ?? true) ||
+      Number(soundVolume) !== Number(config.soundVolume ?? 0.8) ||
+      voiceEnabled !== (config.voiceEnabled ?? false) ||
+      Number(voiceVolume) !== Number(config.voiceVolume ?? 0.9) ||
+      voiceTimeRemaining !== (config.voiceTimeRemaining ?? false) ||
+      vibrationEnabled !== (config.vibrationEnabled ?? true) ||
+      keepAwake !== (config.keepAwake ?? true) ||
+      confirmOnFinish !== (config.confirmOnFinish ?? true) ||
+      JSON.stringify(activities) !== JSON.stringify(config.activities || []) ||
+      JSON.stringify(intervalTypes) !== JSON.stringify(normalizeIntervalTypes(config.intervalTypes))
+    );
+  }, [
+    config,
+    language,
+    theme,
+    timerSize,
+    prepTimeSec,
+    preChangeWarningSec,
+    soundEnabled,
+    soundVolume,
+    voiceEnabled,
+    voiceVolume,
+    voiceTimeRemaining,
+    vibrationEnabled,
+    keepAwake,
+    confirmOnFinish,
+    activities,
+    intervalTypes
+  ]);
+
+  // Revert previewed theme if leaving without saving
+  useEffect(() => {
+    return () => {
+      if (config?.theme) {
+        document.documentElement.setAttribute('data-theme', config.theme);
+      }
+    };
+  }, [config?.theme]);
 
   const handleSelectTheme = (newThemeId) => {
     setTheme(newThemeId);
@@ -262,8 +312,9 @@ export default function Config({ showToast }) {
   const handleUpdateIntervalType = (index, field, val) => {
     const newTypes = [...intervalTypes];
     newTypes[index] = { ...newTypes[index], [field]: val };
-    if (field === 'label') {
-      newTypes[index].value = generateId(val);
+    // Preserve stable internal `value` on existing types so routines never lose their reference
+    if (field === 'label' && !newTypes[index].value) {
+      newTypes[index].value = generateId(val) || `custom_${Date.now().toString(36)}`;
     }
     setIntervalTypes(newTypes);
   };
@@ -392,8 +443,10 @@ export default function Config({ showToast }) {
           {THEMES.map((th) => {
             const isSelected = theme === th.id;
             return (
-              <div
+              <button
+                type="button"
                 key={th.id}
+                aria-pressed={isSelected}
                 onClick={() => handleSelectTheme(th.id)}
                 style={{
                   background: 'var(--surface-2)',
@@ -401,6 +454,7 @@ export default function Config({ showToast }) {
                   borderRadius: 'var(--radius)',
                   padding: '14px',
                   cursor: 'pointer',
+                  fontFamily: 'var(--font)',
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'center',
@@ -412,12 +466,13 @@ export default function Config({ showToast }) {
                 <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
                   <span style={{ width: '16px', height: '16px', borderRadius: '50%', background: th.primary }} />
                   <span style={{ width: '16px', height: '16px', borderRadius: '50%', background: th.accent }} />
-                  <span style={{ width: '16px', height: '16px', borderRadius: '50%', background: th.bg, border: '1px solid rgba(128,128,128,0.3)' }} />
+                  <span style={{ width: '16px', height: '16px', borderRadius: '50%', background: th.bg, border: '1px solid rgba(128,128,128,0.35)' }} />
                 </div>
-                <span style={{ fontSize: '.88rem', fontWeight: isSelected ? 700 : 500, color: isSelected ? 'var(--primary)' : 'var(--text)' }}>
-                  {t(th.key)} {isSelected ? '✓' : ''}
+                <span style={{ fontSize: '.88rem', fontWeight: isSelected ? 700 : 500, color: isSelected ? 'var(--primary)' : 'var(--text)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <span>{t(th.key)}</span>
+                  {isSelected && <CheckIcon size={14} />}
                 </span>
-              </div>
+              </button>
             );
           })}
         </div>
@@ -426,8 +481,9 @@ export default function Config({ showToast }) {
       <div className="card" style={{ marginBottom: '2rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
           <h2 style={{ fontSize: '1.2rem' }}>{t('Config.Activities')}</h2>
-          <button className="btn btn-ghost btn-sm" onClick={handleAddActivity}>
-            + {t('Config.AddActivity')}
+          <button type="button" className="btn btn-ghost btn-sm" onClick={handleAddActivity}>
+            <PlusIcon size={15} />
+            <span>{t('Config.AddActivity')}</span>
           </button>
         </div>
         
@@ -445,13 +501,23 @@ export default function Config({ showToast }) {
                     <input 
                       type="text" 
                       className="form-input" 
+                      aria-label={t('Config.Activities')}
                       value={name} 
                       onChange={(e) => handleUpdateActivity(index, e.target.value)}
                       placeholder={t('Config.ActivityPlaceholder')}
                     />
                   </div>
                   <div className="routine-row-actions">
-                    <button className="icon-btn danger" style={{ width: '42px', height: '42px', display: 'flex', alignItems: 'center', justifyContent: 'center' }} onClick={() => handleRemoveActivity(index)}>✕</button>
+                    <button
+                      type="button"
+                      className="icon-btn danger"
+                      style={{ width: '42px', height: '42px' }}
+                      aria-label={t('Hint.RemoveActivity') || 'Remove activity'}
+                      title={t('Hint.RemoveActivity') || 'Remove activity'}
+                      onClick={() => handleRemoveActivity(index)}
+                    >
+                      <CloseIcon size={16} />
+                    </button>
                   </div>
                 </div>
               );
@@ -465,10 +531,12 @@ export default function Config({ showToast }) {
           <h2 style={{ fontSize: '1.2rem' }}>{t('Config.IntervalTypes')}</h2>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
             <button type="button" className="btn btn-ghost btn-sm" onClick={handleRestoreMissingDefaultTypes}>
-              ↺ {t('Config.AddDefaultTypes') || 'Add Default Types'}
+              <RotateCcwIcon size={15} />
+              <span>{t('Config.AddDefaultTypes') || 'Add Default Types'}</span>
             </button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={handleAddIntervalType}>
-              + {t('Config.AddType')}
+              <PlusIcon size={15} />
+              <span>{t('Config.AddType')}</span>
             </button>
           </div>
         </div>
@@ -483,6 +551,7 @@ export default function Config({ showToast }) {
               <div key={type.value || index} className="routine-row" style={{ padding: '12px 16px', gap: '12px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <ColorDropdown
                   selectedColor={type.color}
+                  label={`${t('Hint.PickColor') || 'Choose color'} — ${type.label}`}
                   onSelect={(color) => handleUpdateIntervalType(index, 'color', color)}
                 />
 
@@ -544,9 +613,10 @@ export default function Config({ showToast }) {
                     type="button"
                     className="icon-btn"
                     title={t('Config.TestSound') || 'Test sound'}
+                    aria-label={`${t('Config.TestSound') || 'Test sound'} ${type.label}`}
                     onClick={() => playSoundByKey(type.sound || 'bell', config?.soundVolume ?? 0.8)}
                   >
-                    🔊
+                    <VolumeIcon size={16} />
                   </button>
                 </div>
 
@@ -554,10 +624,12 @@ export default function Config({ showToast }) {
                   <button
                     type="button"
                     className="icon-btn danger"
-                    style={{ width: '42px', height: '42px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
+                    style={{ width: '42px', height: '42px' }}
+                    aria-label={`${t('Hint.RemoveIntervalType') || 'Remove interval type'} ${type.label}`}
+                    title={t('Hint.RemoveIntervalType') || 'Remove interval type'}
                     onClick={() => handleRemoveIntervalType(index)}
                   >
-                    ✕
+                    <CloseIcon size={16} />
                   </button>
                 </div>
               </div>
@@ -566,57 +638,21 @@ export default function Config({ showToast }) {
         </div>
       </div>
 
-      {/* Saved Section Templates */}
-      <div className="card" style={{ marginBottom: '2rem' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
-          <h2 style={{ fontSize: '1.2rem' }}>{t('Config.SectionTemplates')}</h2>
+      {/* Section Templates Shortcut (avoids duplicating full manager from ManageRoutines) */}
+      <div className="card" style={{ marginBottom: '2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14 }}>
+        <div>
+          <h2 style={{ fontSize: '1.1rem', marginBottom: 4, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <FolderIcon size={18} style={{ color: 'var(--primary)' }} />
+            <span>{t('Config.SectionTemplates')}</span>
+          </h2>
+          <p style={{ fontSize: '.86rem', color: 'var(--text-2)', margin: 0 }}>
+            {t('Config.ManageTemplatesHint') || 'Create, edit, duplicate, or remove reusable section templates in My Routines.'}
+          </p>
         </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {sectionTemplates.length === 0 ? (
-            <div className="empty-state" style={{ padding: '20px' }}>
-              <p>{t('Config.NoSectionTemplates')}</p>
-            </div>
-          ) : (
-            sectionTemplates.map((tpl) => {
-              const totalSec = calculateSectionDuration(tpl);
-              const formattedDuration = formatDuration(totalSec);
-              const intervals = Array.isArray(tpl.intervals) ? tpl.intervals : [];
-
-              return (
-                <div key={tpl.id} className="routine-row" style={{ padding: '12px 16px', gap: '12px', alignItems: 'center' }}>
-                  <div className="routine-row-info">
-                    <div style={{ fontWeight: 600, fontSize: '0.95rem', color: 'var(--text-1)' }}>
-                      📁 {tpl.name}
-                    </div>
-                    {tpl.description && (
-                      <div style={{ fontSize: '0.8rem', color: 'var(--text-3)', marginTop: 2 }}>
-                        {tpl.description}
-                      </div>
-                    )}
-                    <div style={{ display: 'flex', gap: 10, marginTop: 4, fontSize: '0.8rem', color: 'var(--text-2)' }}>
-                      <span className="section-duration-badge" style={{ padding: '2px 8px', fontSize: '0.75rem' }}>
-                        ⏱ {formattedDuration}
-                      </span>
-                      <span>{intervals.length} {t('Manage.IntervalCount')}</span>
-                    </div>
-                  </div>
-                  
-                  <div className="routine-row-actions">
-                    <button
-                      className="icon-btn danger"
-                      style={{ width: '42px', height: '42px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}
-                      onClick={() => handleRequestDeleteSectionTemplate(tpl)}
-                      title="Delete Template"
-                    >
-                      🗑
-                    </button>
-                  </div>
-                </div>
-              );
-            })
-          )}
-        </div>
+        <Link to="/manage?tab=templates" className="btn btn-ghost btn-sm">
+          <FolderIcon size={15} />
+          <span>{t('Config.ManageTemplatesLink') || 'Manage Section Templates'}</span>
+        </Link>
       </div>
 
       {/* Account, Privacy & Product Insights */}
@@ -675,73 +711,32 @@ export default function Config({ showToast }) {
         </div>
       </div>
 
-      {deleteTemplateModal && (
-        <div className="modal-overlay" onClick={() => setDeleteTemplateModal(null)}>
-          <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-title">{t('TemplateModal.DeleteConfirm') || 'Delete Template?'}</h3>
-              <button type="button" className="modal-close" onClick={() => setDeleteTemplateModal(null)}>✕</button>
-            </div>
-            <div className="modal-body">
-              <p className="confirm-text" style={{ marginBottom: deleteTemplateModal.linkedRoutines.length > 0 ? 12 : 0 }}>
-                {deleteTemplateModal.tpl.name}
-              </p>
-              {deleteTemplateModal.linkedRoutines.length > 0 && (
-                <div
-                  style={{
-                    padding: 10,
-                    borderRadius: 8,
-                    background: 'rgba(245, 158, 11, 0.12)',
-                    border: '1px solid rgba(245, 158, 11, 0.35)',
-                    fontSize: '0.84rem'
-                  }}
-                >
-                  <div style={{ fontWeight: 600, marginBottom: 4 }}>
-                    ⚠️ {t('TemplateLink.DeleteLinkedWarning', { count: deleteTemplateModal.linkedRoutines.length }) ||
-                      `Linked to ${deleteTemplateModal.linkedRoutines.length} routine(s): they will be unlinked automatically while keeping their intervals.`}
-                  </div>
-                  <div style={{ fontSize: '0.8rem', color: 'var(--text-3)' }}>
-                    {deleteTemplateModal.linkedRoutines.map((r) => r.name).join(', ')}
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="modal-footer">
-              <button type="button" className="btn btn-ghost" onClick={() => setDeleteTemplateModal(null)}>
-                {t('CreateEdit.Cancel')}
-              </button>
-              <button
-                type="button"
-                className="btn btn-danger"
-                onClick={() => handleDeleteSectionTemplate(deleteTemplateModal.tpl.id)}
-              >
-                {t('Manage.Delete')}
-              </button>
-            </div>
+      {/* Sticky Unsaved Changes Bar */}
+      {hasUnsavedChanges && (
+        <div className="unsaved-banner" role="region" aria-label={t('Common.UnsavedChanges') || 'Unsaved changes'}>
+          <span style={{ fontWeight: 600, fontSize: '.9rem' }}>
+            {t('Common.UnsavedChanges') || 'You have unsaved changes'}
+          </span>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => resetFromConfig(config)}>
+              {t('Common.DiscardChanges') || 'Discard'}
+            </button>
+            <button type="button" className="btn btn-primary btn-sm" disabled={saving} onClick={handleSave}>
+              <SaveIcon size={15} />
+              <span>{saving ? t('Config.Saving') : t('Config.Save')}</span>
+            </button>
           </div>
         </div>
       )}
 
       {showDeleteAccountModal && (
-        <div className="modal-overlay" onClick={() => setShowDeleteAccountModal(false)}>
-          <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-title">{t('Privacy.DeleteAccountBtn') || 'Delete Account'}</h3>
-              <button type="button" className="modal-close" onClick={() => setShowDeleteAccountModal(false)}>✕</button>
-            </div>
-            <div className="modal-body">
-              <p className="confirm-text" style={{ marginBottom: 12 }}>
-                {t('Privacy.DeleteAccountConfirm') || 'Type DELETE to permanently erase your account and all data.'}
-              </p>
-              <input
-                type="text"
-                className="form-input"
-                value={deleteConfirmText}
-                onChange={(e) => setDeleteConfirmText(e.target.value)}
-                placeholder="DELETE"
-              />
-            </div>
-            <div className="modal-footer">
+        <Modal
+          title={t('Privacy.DeleteAccountBtn') || 'Delete Account'}
+          size="sm"
+          onClose={() => setShowDeleteAccountModal(false)}
+          closeLabel={t('Common.Close') || 'Close'}
+          footer={
+            <>
               <button type="button" className="btn btn-ghost" onClick={() => setShowDeleteAccountModal(false)}>{t('CreateEdit.Cancel')}</button>
               <button
                 type="button"
@@ -759,9 +754,23 @@ export default function Config({ showToast }) {
               >
                 {deletingAccount ? '...' : (t('Privacy.DeleteAccountBtn') || 'Delete Account')}
               </button>
-            </div>
+            </>
+          }
+        >
+          <div className="modal-body">
+            <p className="confirm-text" style={{ marginBottom: 12 }}>
+              {t('Privacy.DeleteAccountConfirm') || 'Type DELETE to permanently erase your account and all data.'}
+            </p>
+            <input
+              type="text"
+              className="form-input"
+              aria-label="Type DELETE to confirm"
+              value={deleteConfirmText}
+              onChange={(e) => setDeleteConfirmText(e.target.value)}
+              placeholder="DELETE"
+            />
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

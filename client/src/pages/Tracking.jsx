@@ -12,6 +12,20 @@ import {
   downloadTextFile
 } from '../utils/routineTransfer';
 import AdBanner from '../components/AdBanner';
+import Modal from '../components/Modal';
+import {
+  DownloadIcon,
+  DumbbellIcon,
+  ClockIcon,
+  ChartIcon,
+  FlameIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  EditIcon,
+  CheckIcon,
+  TrashIcon,
+  CloseIcon
+} from '../components/Icons';
 
 function formatDuration(sec) {
   if (!sec) return '0m';
@@ -22,7 +36,6 @@ function formatDuration(sec) {
   return `${m}m`;
 }
 
-const WEEKDAY_HEADERS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const GOAL_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 export default function Tracking({ showToast }) {
@@ -170,7 +183,8 @@ export default function Tracking({ showToast }) {
             disabled={allSessions.length === 0}
             onClick={() => downloadTextFile(JSON.stringify(buildSessionsExportPackage(allSessions), null, 2), 'jsctrainer_history.json')}
           >
-            📤 JSON
+            <DownloadIcon size={15} />
+            <span>JSON</span>
           </button>
           <button
             type="button"
@@ -178,7 +192,8 @@ export default function Tracking({ showToast }) {
             disabled={allSessions.length === 0}
             onClick={() => downloadTextFile(exportSessionsToCSV(allSessions), 'jsctrainer_history.csv', 'text/csv;charset=utf-8;')}
           >
-            📊 CSV
+            <DownloadIcon size={15} />
+            <span>CSV</span>
           </button>
         </div>
       </div>
@@ -204,22 +219,30 @@ export default function Tracking({ showToast }) {
       {/* Stats Grid */}
       <div className="stats-grid">
         <div className="stat-card">
-          <div className="stat-icon">🏋️</div>
+          <div className="stat-icon" style={{ color: 'var(--success)' }}><DumbbellIcon size={24} /></div>
           <div className="stat-value">{periodStats.totalSessions}</div>
           <div className="stat-label">{t('Tracking.TotalSessions')}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-icon">⏱</div>
+          <div className="stat-icon" style={{ color: 'var(--info)' }}><ClockIcon size={24} /></div>
           <div className="stat-value">{formatDuration(periodStats.totalDurationSec)}</div>
           <div className="stat-label">{t('Tracking.TotalTime')}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-icon">📊</div>
+          <div className="stat-icon" style={{ color: 'var(--primary)' }}><ChartIcon size={24} /></div>
           <div className="stat-value">{formatDuration(periodStats.avgDurationSec)}</div>
           <div className="stat-label">{t('Tracking.AvgDuration')}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-icon">🔥</div>
+          {period !== 'global' && (
+            <span
+              className="section-level-badge"
+              style={{ position: 'absolute', top: 10, right: 10, fontSize: '.66rem' }}
+            >
+              {t('Tracking.GlobalBadge') || 'All-time'}
+            </span>
+          )}
+          <div className="stat-icon" style={{ color: 'var(--warn)' }}><FlameIcon size={24} /></div>
           <div className="stat-value">{analytics.currentStreak}</div>
           <div className="stat-label">{t('Tracking.Streak')} ({t('Tracking.BestStreak') || 'Best'}: {analytics.bestStreak})</div>
         </div>
@@ -253,10 +276,11 @@ export default function Tracking({ showToast }) {
                   <button
                     key={d}
                     type="button"
+                    aria-pressed={daysGoal.includes(d)}
                     className={`day-chip${daysGoal.includes(d) ? ' selected' : ''}`}
                     onClick={() => toggleGoalDay(d)}
                   >
-                    {d.toUpperCase()}
+                    {t(`Common.Day_${d}`) || d.toUpperCase()}
                   </button>
                 ))}
               </div>
@@ -301,12 +325,16 @@ export default function Tracking({ showToast }) {
         {/* Monthly Activity Calendar */}
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <button type="button" className="icon-btn" onClick={() => shiftMonth(-1)}>◀</button>
+            <button type="button" className="icon-btn" aria-label="Previous month" onClick={() => shiftMonth(-1)}>
+              <ChevronLeftIcon size={16} />
+            </button>
             <strong style={{ textTransform: 'capitalize' }}>{monthTitle}</strong>
-            <button type="button" className="icon-btn" onClick={() => shiftMonth(1)}>▶</button>
+            <button type="button" className="icon-btn" aria-label="Next month" onClick={() => shiftMonth(1)}>
+              <ChevronRightIcon size={16} />
+            </button>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4, textAlign: 'center', fontSize: '.74rem', color: 'var(--text-3)', marginBottom: 6 }}>
-            {WEEKDAY_HEADERS.map((h, idx) => <div key={idx}>{h}</div>)}
+            {GOAL_DAYS.map((dk) => <div key={dk}>{t(`Common.DayInitial_${dk}`) || dk.charAt(0).toUpperCase()}</div>)}
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
             {calendarCells.map((cell, idx) => {
@@ -404,7 +432,11 @@ export default function Tracking({ showToast }) {
       <h2 style={{ fontSize: '1.2rem', marginBottom: '16px' }}>{t('Tracking.History')}</h2>
 
       {loading ? (
-        <p style={{ color: 'var(--text-2)', textAlign: 'center', padding: 40 }}>Loading...</p>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="skeleton skeleton-row" />
+          <div className="skeleton skeleton-row" />
+          <div className="skeleton skeleton-row" />
+        </div>
       ) : periodSessions.length === 0 ? (
         <div className="empty-state" style={{ padding: '40px 20px' }}>
           <div className="empty-icon">📈</div>
@@ -435,7 +467,15 @@ export default function Tracking({ showToast }) {
                   {s.notes && <div style={{ fontSize: '.8rem', color: 'var(--text-3)', marginTop: 4 }}>📝 {s.notes}</div>}
                 </div>
                 <div className="session-actions">
-                  <button className="icon-btn danger" title="Delete Session" onClick={() => setConfirmDeleteId(s.id)}>✕</button>
+                  <button
+                    type="button"
+                    className="icon-btn danger"
+                    title={t('Hint.DeleteSession') || 'Delete Session'}
+                    aria-label={t('Hint.DeleteSession') || 'Delete Session'}
+                    onClick={() => setConfirmDeleteId(s.id)}
+                  >
+                    <TrashIcon size={15} />
+                  </button>
                 </div>
               </div>
             ))}
@@ -444,21 +484,22 @@ export default function Tracking({ showToast }) {
       )}
 
       {confirmDeleteId && (
-        <div className="modal-overlay" onClick={() => setConfirmDeleteId(null)}>
-          <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-title">{t('Manage.Delete')}</h3>
-              <button type="button" className="modal-close" onClick={() => setConfirmDeleteId(null)}>✕</button>
-            </div>
-            <div className="modal-body">
-              <p className="confirm-text">{t('Tracking.DeleteConfirm')}</p>
-            </div>
-            <div className="modal-footer">
+        <Modal
+          title={t('Manage.Delete')}
+          size="sm"
+          onClose={() => setConfirmDeleteId(null)}
+          closeLabel={t('Common.Close') || 'Close'}
+          footer={
+            <>
               <button type="button" className="btn btn-ghost" onClick={() => setConfirmDeleteId(null)}>{t('CreateEdit.Cancel')}</button>
               <button type="button" className="btn btn-danger" onClick={handleConfirmDelete}>{t('Manage.Delete')}</button>
-            </div>
+            </>
+          }
+        >
+          <div className="modal-body">
+            <p className="confirm-text">{t('Tracking.DeleteConfirm')}</p>
           </div>
-        </div>
+        </Modal>
       )}
       <AdBanner placement="history" />
     </div>

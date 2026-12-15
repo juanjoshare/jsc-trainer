@@ -41,6 +41,23 @@ import {
 } from '../utils/nativePlatform';
 import { adsService } from '../services/adsService';
 import { trackProductEvent, ANALYTICS_EVENTS } from '../services/analyticsService';
+import Modal from '../components/Modal';
+import {
+  ArrowLeftIcon,
+  PlayIcon,
+  PauseIcon,
+  SquareIcon,
+  SkipBackIcon,
+  SkipForwardIcon,
+  RotateCcwIcon,
+  VolumeIcon,
+  VolumeOffIcon,
+  LockIcon,
+  UnlockIcon,
+  CloseIcon,
+  SaveIcon,
+  CheckIcon
+} from '../components/Icons';
 
 export default function Playback() {
   const { id } = useParams();
@@ -619,37 +636,15 @@ export default function Playback() {
     return () => cleanup();
   }, [handleResume, handlePause, handleSkipInterval]);
 
-  useEffect(() => {
-    const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && activeLightboxImg) setActiveLightboxImg(null);
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeLightboxImg]);
-
-  if (loading) {
-    return (
-      <div className="playback-container">
-        <p style={{ color: 'var(--text-2)' }}>{t('Playback.Preparing')}</p>
-      </div>
-    );
-  }
-
-  if (!routine || queue.length === 0) return null;
-
   const isPrep = timerState.status === TIMER_STATUS.PREP;
-  const current = queue[timerState.currentIdx];
+  const current = queue[timerState.currentIdx] || null;
   const nextIv = queue[timerState.currentIdx + 1] || null;
-  const activeMetronome = !isPrep ? getActiveMetronomeTool(current) : null;
-  const activeTempoTool = !isPrep ? getToolByType(current, TOOL_TYPES.TEMPO_PACER) : null;
-  const activeBreathingTool = !isPrep ? getToolByType(current, TOOL_TYPES.BREATHING_PACER) : null;
-  const activeReactionTool = !isPrep ? getToolByType(current, TOOL_TYPES.REACTION_CUE) : null;
-  const activeRepCounter = !isPrep ? getToolByType(current, TOOL_TYPES.REP_COUNTER) : null;
-  const activePeriodicTool = !isPrep ? getToolByType(current, TOOL_TYPES.PERIODIC_CUE) : null;
-
-  const currentElapsedMs = Math.max(0, timerState.intervalDurationMs - timerState.intervalRemainingMs);
-  const tempoPhaseState = activeTempoTool ? computePhaseState(activeTempoTool.config.phases, currentElapsedMs) : null;
-  const breathingPhaseState = activeBreathingTool ? computePhaseState(activeBreathingTool.config.phases, currentElapsedMs) : null;
+  const activeMetronome = !isPrep && current ? getActiveMetronomeTool(current) : null;
+  const activeTempoTool = !isPrep && current ? getToolByType(current, TOOL_TYPES.TEMPO_PACER) : null;
+  const activeBreathingTool = !isPrep && current ? getToolByType(current, TOOL_TYPES.BREATHING_PACER) : null;
+  const activeReactionTool = !isPrep && current ? getToolByType(current, TOOL_TYPES.REACTION_CUE) : null;
+  const activeRepCounter = !isPrep && current ? getToolByType(current, TOOL_TYPES.REP_COUNTER) : null;
+  const activePeriodicTool = !isPrep && current ? getToolByType(current, TOOL_TYPES.PERIODIC_CUE) : null;
 
   const effectiveMetronomeBpm = activeMetronome
     ? clampBpm(bpmOverrides[timerState.currentIdx] ?? activeMetronome.config.bpm)
@@ -729,6 +724,87 @@ export default function Playback() {
     metronomeMuted,
     effectiveSoundVol
   ]);
+
+  // Keyboard shortcuts for hands-free desktop / TV training
+  useEffect(() => {
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        if (activeLightboxImg) {
+          setActiveLightboxImg(null);
+          return;
+        }
+        if (showEndConfirm) {
+          setShowEndConfirm(false);
+          return;
+        }
+      }
+      const tag = e.target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) {
+        return;
+      }
+      if (showEndConfirm || activeLightboxImg || timerStateRef.current.status === TIMER_STATUS.DONE) {
+        return;
+      }
+
+      const key = e.key.toLowerCase();
+      if (key === 'l') {
+        e.preventDefault();
+        setIsLocked((l) => !l);
+        return;
+      }
+      if (key === 'm') {
+        e.preventDefault();
+        setMuted((m) => !m);
+        return;
+      }
+      if (isLocked) return;
+
+      if (e.code === 'Space' || e.key === ' ') {
+        e.preventDefault();
+        const st = timerStateRef.current.status;
+        if (st === TIMER_STATUS.IDLE) handleStart();
+        else if (st === TIMER_STATUS.RUNNING || st === TIMER_STATUS.PREP) handlePause();
+        else if (st === TIMER_STATUS.PAUSED) handleResume();
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        if (timerStateRef.current.status !== TIMER_STATUS.IDLE) handleSkipInterval();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        if (timerStateRef.current.status !== TIMER_STATUS.IDLE && timerStateRef.current.currentIdx > 0) {
+          handlePrevInterval();
+        }
+      } else if (key === 'r') {
+        e.preventDefault();
+        if (timerStateRef.current.status !== TIMER_STATUS.IDLE) handleRestartInterval();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [activeLightboxImg, showEndConfirm, isLocked, handlePause, handleResume, handleSkipInterval, handlePrevInterval]);
+
+  const handleSafeExit = () => {
+    if (isLocked) return;
+    const st = timerStateRef.current.status;
+    if (st === TIMER_STATUS.RUNNING || st === TIMER_STATUS.PREP || st === TIMER_STATUS.PAUSED) {
+      handleRequestFinish();
+      return;
+    }
+    navigate('/play-today');
+  };
+
+  if (loading) {
+    return (
+      <div className="playback-immersive-wrap" style={{ justifyContent: 'center', alignItems: 'center' }}>
+        <div className="skeleton skeleton-card" style={{ maxWidth: 560, width: '100%', height: 340 }} />
+      </div>
+    );
+  }
+
+  if (!routine || queue.length === 0) return null;
+
+  const currentElapsedMs = Math.max(0, timerState.intervalDurationMs - timerState.intervalRemainingMs);
+  const tempoPhaseState = activeTempoTool ? computePhaseState(activeTempoTool.config.phases, currentElapsedMs) : null;
+  const breathingPhaseState = activeBreathingTool ? computePhaseState(activeBreathingTool.config.phases, currentElapsedMs) : null;
   const currentDurationSec = current ? intervalToSeconds(current) : 1;
   const remainingSec = isPrep
     ? Math.ceil(timerState.prepRemainingMs / 1000)
@@ -850,9 +926,16 @@ export default function Playback() {
   }
 
   return (
-    <div className="playback-container">
+    <div className="playback-immersive-wrap">
+      {/* Screen-reader live region for interval transitions */}
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {isPrep
+          ? t('Playback.GetReady')
+          : `${currentResolved.label}: ${current?.description || ''}, ${formatTimeMMSS(remainingSec)}`}
+      </div>
+
       {flash && (
-        <div className="flash-overlay" style={{ background: `${flash.color}30` }}>
+        <div className="flash-overlay" style={{ background: `${flash.color}30` }} aria-hidden="true">
           <div className="flash-content">
             <span className="flash-label">{flash.label}</span>
           </div>
@@ -860,9 +943,22 @@ export default function Playback() {
       )}
 
       {activeLightboxImg && (
-        <div className="lightbox-overlay" onClick={() => setActiveLightboxImg(null)}>
+        <div
+          className="lightbox-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label={activeLightboxImg.name || 'Exercise image preview'}
+          onClick={() => setActiveLightboxImg(null)}
+        >
           <div className="lightbox-content" onClick={(e) => e.stopPropagation()}>
-            <button type="button" className="lightbox-close" onClick={() => setActiveLightboxImg(null)}>✕</button>
+            <button
+              type="button"
+              className="lightbox-close"
+              onClick={() => setActiveLightboxImg(null)}
+              aria-label={t('Hint.CloseLightbox') || 'Close image preview'}
+            >
+              <CloseIcon size={18} />
+            </button>
             <img src={activeLightboxImg.dataUrl} alt={activeLightboxImg.name || 'Preview'} className="lightbox-image" />
             {activeLightboxImg.name && <div className="lightbox-caption">{activeLightboxImg.name}</div>}
           </div>
@@ -871,18 +967,13 @@ export default function Playback() {
 
       {/* Confirm Stop / Save Partial Modal */}
       {showEndConfirm && (
-        <div className="modal-overlay" onClick={() => setShowEndConfirm(false)}>
-          <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-title">{t('Playback.EndConfirmTitle') || 'Finish Workout?'}</h3>
-              <button type="button" className="modal-close" onClick={() => setShowEndConfirm(false)}>✕</button>
-            </div>
-            <div className="modal-body">
-              <p className="confirm-text">
-                {t('Playback.EndConfirmBody') || 'Do you want to save your progress as a partial session or discard it?'}
-              </p>
-            </div>
-            <div className="modal-footer" style={{ flexWrap: 'wrap', gap: 8 }}>
+        <Modal
+          title={t('Playback.EndConfirmTitle') || 'Finish Workout?'}
+          size="sm"
+          onClose={() => setShowEndConfirm(false)}
+          closeLabel={t('Common.Close') || 'Close'}
+          footer={
+            <>
               <button type="button" className="btn btn-ghost" onClick={() => { setShowEndConfirm(false); handleResume(); }}>
                 {t('Playback.KeepTraining') || 'Keep Training'}
               </button>
@@ -890,47 +981,74 @@ export default function Playback() {
                 {t('Playback.DiscardSession') || 'Discard'}
               </button>
               <button type="button" className="btn btn-primary" onClick={handleSavePartialAndExit}>
-                💾 {t('Playback.SavePartial') || 'Save Partial'}
+                <SaveIcon size={16} />
+                <span>{t('Playback.SavePartial') || 'Save Partial'}</span>
               </button>
-            </div>
+            </>
+          }
+        >
+          <div className="modal-body">
+            <p className="confirm-text">
+              {t('Playback.EndConfirmBody') || 'Do you want to save your progress as a partial session or discard it?'}
+            </p>
           </div>
-        </div>
+        </Modal>
       )}
 
+      {/* Distraction-free top bar */}
+      <div className="playback-top-bar">
+        <button
+          type="button"
+          className="btn btn-ghost playback-touch-btn"
+          onClick={handleSafeExit}
+          disabled={isLocked}
+          aria-label={t('Playback.Exit') || 'Exit workout'}
+        >
+          <ArrowLeftIcon size={18} />
+          <span>{t('Playback.Exit') || 'Exit'}</span>
+        </button>
+
+        <div className="playback-routine-name" style={{ marginBottom: 0, textAlign: 'center', flex: '1 1 auto' }}>
+          {routine.name}
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            className="btn btn-ghost playback-touch-btn"
+            onClick={() => setMuted((m) => !m)}
+            aria-label={muted ? (t('Playback.Unmute') || 'Unmute') : (t('Playback.Mute') || 'Mute')}
+            title={muted ? (t('Playback.Unmute') || 'Unmute') : (t('Playback.Mute') || 'Mute')}
+          >
+            {muted ? <VolumeOffIcon size={18} /> : <VolumeIcon size={18} />}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={1}
+            step={0.05}
+            value={muted ? 0 : volume}
+            onChange={(e) => { setMuted(false); setVolume(Number(e.target.value)); }}
+            style={{ width: 76, accentColor: 'var(--primary)' }}
+            aria-label="Volume"
+          />
+          <button
+            type="button"
+            className={`btn playback-touch-btn ${isLocked ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={() => setIsLocked((l) => !l)}
+            aria-pressed={isLocked}
+            aria-label={isLocked ? (t('Playback.Unlock') || 'Unlock') : (t('Playback.LockControls') || 'Lock screen controls')}
+            title={t('Playback.LockControls') || 'Lock screen controls'}
+          >
+            {isLocked ? <LockIcon size={18} /> : <UnlockIcon size={18} />}
+            {isLocked && <span>{t('Playback.Unlock') || 'Unlock'}</span>}
+          </button>
+        </div>
+      </div>
+
+      <div className="playback-container" style={{ minHeight: 'auto', flex: 1, padding: '8px 0 16px' }}>
       <div className="playback-card dynamic playback-landscape-grid" style={{ '--interval-color': currentResolved.color }}>
         <div className="playback-primary-pane">
-          {/* Top toolbar: Mute, Volume, Lock */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 12, flexWrap: 'wrap' }}>
-            <div className="playback-routine-name" style={{ marginBottom: 0 }}>{routine.name}</div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <button
-                type="button"
-                className="btn btn-ghost btn-xs"
-                onClick={() => setMuted((m) => !m)}
-                title={muted ? (t('Playback.Unmute') || 'Unmute') : (t('Playback.Mute') || 'Mute')}
-              >
-                {muted ? '🔇' : '🔊'}
-              </button>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={muted ? 0 : volume}
-                onChange={(e) => { setMuted(false); setVolume(Number(e.target.value)); }}
-                style={{ width: 70, accentColor: 'var(--primary)' }}
-                aria-label="Volume"
-              />
-              <button
-                type="button"
-                className={`btn btn-xs ${isLocked ? 'btn-primary' : 'btn-ghost'}`}
-                onClick={() => setIsLocked((l) => !l)}
-                title={t('Playback.LockControls') || 'Lock screen controls'}
-              >
-                {isLocked ? `🔒 ${t('Playback.Unlock') || 'Unlock'}` : '🔓'}
-              </button>
-            </div>
-          </div>
 
           {/* Section Breadcrumb & Round Indicator */}
           {current?.inSection && (
@@ -981,17 +1099,30 @@ export default function Playback() {
           {currentImages.length > 0 && (
             <div className="playback-media-container">
               {currentImages.length === 1 ? (
-                <div className="playback-hero-image-wrap" onClick={() => setActiveLightboxImg(currentImages[0])}>
+                <button
+                  type="button"
+                  className="playback-hero-image-wrap"
+                  style={{ padding: 0, background: 'none' }}
+                  onClick={() => setActiveLightboxImg(currentImages[0])}
+                  aria-label={t('Hint.ZoomImage') || 'View full size image'}
+                >
                   <img src={currentImages[0].dataUrl} alt={currentImages[0].name || 'Exercise'} className="playback-hero-img" />
-                  <span className="playback-zoom-indicator">🔍 {t('Hint.ZoomImage')}</span>
-                </div>
+                  <span className="playback-zoom-indicator">{t('Hint.ZoomImage')}</span>
+                </button>
               ) : (
                 <div className={`playback-image-grid count-${currentImages.length}`}>
                   {currentImages.map((img, idx) => (
-                    <div key={img.id || idx} className="playback-grid-thumb-card" onClick={() => setActiveLightboxImg(img)}>
+                    <button
+                      type="button"
+                      key={img.id || idx}
+                      className="playback-grid-thumb-card"
+                      style={{ padding: 0 }}
+                      onClick={() => setActiveLightboxImg(img)}
+                      aria-label={img.name || `View photo ${idx + 1}`}
+                    >
                       <img src={img.dataUrl} alt={img.name || `Photo ${idx + 1}`} className="playback-grid-thumb-img" />
-                      <span className="playback-grid-zoom-icon">🔍</span>
-                    </div>
+                      <span className="playback-grid-zoom-icon" aria-hidden="true">+</span>
+                    </button>
                   ))}
                 </div>
               )}
@@ -1072,37 +1203,43 @@ export default function Playback() {
               >
                 <button
                   type="button"
-                  className="btn btn-ghost btn-xs"
+                  className="btn btn-ghost playback-touch-btn"
+                  style={{ minWidth: 44, minHeight: 40, padding: '6px 12px', fontSize: '.85rem' }}
                   onClick={() =>
                     setBpmOverrides((prev) => ({
                       ...prev,
                       [timerState.currentIdx]: clampBpm((prev[timerState.currentIdx] ?? activeMetronome.config.bpm) - 5)
                     }))
                   }
+                  aria-label={t('Tools.DecreaseBpm') || 'Decrease 5 BPM'}
                   title={t('Tools.DecreaseBpm') || '-5 BPM'}
                 >
                   -5
                 </button>
                 <button
                   type="button"
-                  className="btn btn-ghost btn-xs"
+                  className="btn btn-ghost playback-touch-btn"
+                  style={{ minWidth: 44, minHeight: 40, padding: '6px 12px', fontSize: '.85rem' }}
                   onClick={() =>
                     setBpmOverrides((prev) => ({
                       ...prev,
                       [timerState.currentIdx]: clampBpm((prev[timerState.currentIdx] ?? activeMetronome.config.bpm) + 5)
                     }))
                   }
+                  aria-label={t('Tools.IncreaseBpm') || 'Increase 5 BPM'}
                   title={t('Tools.IncreaseBpm') || '+5 BPM'}
                 >
                   +5
                 </button>
                 <button
                   type="button"
-                  className={`btn btn-xs ${metronomeMuted ? 'btn-danger' : 'btn-ghost'}`}
+                  className={`btn playback-touch-btn ${metronomeMuted ? 'btn-danger' : 'btn-ghost'}`}
+                  style={{ minWidth: 44, minHeight: 40, padding: '6px 10px' }}
                   onClick={() => setMetronomeMuted((m) => !m)}
+                  aria-label={metronomeMuted ? t('Tools.UnmuteMetronome') || 'Unmute metronome' : t('Tools.MuteMetronome') || 'Mute metronome'}
                   title={metronomeMuted ? t('Tools.UnmuteMetronome') || 'Unmute metronome' : t('Tools.MuteMetronome') || 'Mute metronome'}
                 >
-                  {metronomeMuted ? '🔇' : '🔊'}
+                  {metronomeMuted ? <VolumeOffIcon size={16} /> : <VolumeIcon size={16} />}
                 </button>
               </div>
             </div>
@@ -1256,11 +1393,13 @@ export default function Playback() {
                       <strong style={{ color: '#43e97b', fontSize: '1.05rem' }}>{count}</strong>
                       {target > 0 ? <span style={{ color: 'var(--text-3)' }}> / {target}</span> : null}
                     </span>
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <div style={{ display: 'flex', gap: 8 }}>
                       <button
                         type="button"
-                        className="btn btn-ghost btn-xs"
+                        className="btn btn-ghost playback-touch-btn"
+                        style={{ minWidth: 48, minHeight: 44 }}
                         disabled={count <= 0}
+                        aria-label={`-${step} ${activeRepCounter.config.unitLabel}`}
                         onClick={() =>
                           setRepCountsByIdx((prev) => ({
                             ...prev,
@@ -1272,7 +1411,9 @@ export default function Playback() {
                       </button>
                       <button
                         type="button"
-                        className="btn btn-primary btn-xs"
+                        className="btn btn-primary playback-touch-btn"
+                        style={{ minWidth: 54, minHeight: 44 }}
+                        aria-label={`+${step} ${activeRepCounter.config.unitLabel}`}
                         onClick={() =>
                           setRepCountsByIdx((prev) => ({
                             ...prev,
@@ -1365,65 +1506,118 @@ export default function Playback() {
             </div>
           )}
 
-          {/* Main Controls */}
+          {/* Main Controls (gym-sized touch targets >= 44-52px) */}
           <div className="playback-controls" style={{ opacity: isLocked ? 0.45 : 1, pointerEvents: isLocked ? 'none' : 'auto' }}>
             {timerState.status === TIMER_STATUS.IDLE && (
-              <button type="button" className="btn btn-glow btn-lg" onClick={handleStart}>
-                ▶ {t('Playback.Start')}
+              <button type="button" className="btn btn-glow playback-primary-btn" onClick={handleStart}>
+                <PlayIcon size={20} />
+                <span>{t('Playback.Start')}</span>
               </button>
             )}
 
             {(timerState.status === TIMER_STATUS.RUNNING || timerState.status === TIMER_STATUS.PREP) && (
               <>
-                <button type="button" className="btn btn-ghost" onClick={handlePrevInterval} disabled={timerState.currentIdx === 0} title={t('Playback.PrevInterval') || 'Previous'}>
-                  ⏮
+                <button
+                  type="button"
+                  className="btn btn-ghost playback-touch-btn"
+                  onClick={handlePrevInterval}
+                  disabled={timerState.currentIdx === 0}
+                  aria-label={t('Playback.PrevInterval') || 'Previous interval'}
+                  title={t('Playback.PrevInterval') || 'Previous'}
+                >
+                  <SkipBackIcon size={20} />
                 </button>
-                <button type="button" className="btn btn-ghost" onClick={handleRestartInterval} title={t('Playback.RestartInterval') || 'Restart Interval'}>
-                  ↺
+                <button
+                  type="button"
+                  className="btn btn-ghost playback-touch-btn"
+                  onClick={handleRestartInterval}
+                  aria-label={t('Playback.RestartInterval') || 'Restart interval'}
+                  title={t('Playback.RestartInterval') || 'Restart Interval'}
+                >
+                  <RotateCcwIcon size={20} />
                 </button>
-                <button type="button" className="btn btn-ghost btn-lg" onClick={handlePause}>
-                  ⏸ {t('Playback.Pause')}
+                <button type="button" className="btn btn-ghost playback-primary-btn" onClick={handlePause}>
+                  <PauseIcon size={20} />
+                  <span>{t('Playback.Pause')}</span>
                 </button>
-                <button type="button" className="btn btn-ghost" onClick={handleSkipInterval} title={t('Playback.SkipInterval') || 'Skip'}>
-                  ⏭
+                <button
+                  type="button"
+                  className="btn btn-ghost playback-touch-btn"
+                  onClick={handleSkipInterval}
+                  aria-label={t('Playback.SkipInterval') || 'Skip interval'}
+                  title={t('Playback.SkipInterval') || 'Skip'}
+                >
+                  <SkipForwardIcon size={20} />
                 </button>
-                <button type="button" className="btn btn-danger" onClick={handleRequestFinish}>
-                  ⏹ {t('Playback.Finish') || 'Finish'}
+                <button type="button" className="btn btn-danger playback-touch-btn" onClick={handleRequestFinish}>
+                  <SquareIcon size={16} />
+                  <span>{t('Playback.Finish') || 'Finish'}</span>
                 </button>
               </>
             )}
 
             {timerState.status === TIMER_STATUS.PAUSED && (
               <>
-                <button type="button" className="btn btn-ghost" onClick={handlePrevInterval} disabled={timerState.currentIdx === 0}>
-                  ⏮
+                <button
+                  type="button"
+                  className="btn btn-ghost playback-touch-btn"
+                  onClick={handlePrevInterval}
+                  disabled={timerState.currentIdx === 0}
+                  aria-label={t('Playback.PrevInterval') || 'Previous interval'}
+                  title={t('Playback.PrevInterval') || 'Previous'}
+                >
+                  <SkipBackIcon size={20} />
                 </button>
-                <button type="button" className="btn btn-ghost" onClick={handleRestartInterval}>
-                  ↺
+                <button
+                  type="button"
+                  className="btn btn-ghost playback-touch-btn"
+                  onClick={handleRestartInterval}
+                  aria-label={t('Playback.RestartInterval') || 'Restart interval'}
+                  title={t('Playback.RestartInterval') || 'Restart Interval'}
+                >
+                  <RotateCcwIcon size={20} />
                 </button>
-                <button type="button" className="btn btn-glow btn-lg" onClick={handleResume}>
-                  ▶ {t('Playback.Resume')}
+                <button type="button" className="btn btn-glow playback-primary-btn" onClick={handleResume}>
+                  <PlayIcon size={20} />
+                  <span>{t('Playback.Resume')}</span>
                 </button>
-                <button type="button" className="btn btn-ghost" onClick={handleSkipInterval}>
-                  ⏭
+                <button
+                  type="button"
+                  className="btn btn-ghost playback-touch-btn"
+                  onClick={handleSkipInterval}
+                  aria-label={t('Playback.SkipInterval') || 'Skip interval'}
+                  title={t('Playback.SkipInterval') || 'Skip'}
+                >
+                  <SkipForwardIcon size={20} />
                 </button>
-                <button type="button" className="btn btn-danger" onClick={handleRequestFinish}>
-                  ⏹ {t('Playback.Finish') || 'Finish'}
+                <button type="button" className="btn btn-danger playback-touch-btn" onClick={handleRequestFinish}>
+                  <SquareIcon size={16} />
+                  <span>{t('Playback.Finish') || 'Finish'}</span>
                 </button>
               </>
             )}
           </div>
 
           {isLocked && (
-            <div style={{ marginTop: 10, fontSize: '.8rem', color: 'var(--primary)' }}>
-              🔒 {t('Playback.LockedHint') || 'Controls locked against accidental taps. Tap Unlock above.'}
+            <div style={{ marginTop: 10, fontSize: '.82rem', color: 'var(--primary)', fontWeight: 600 }}>
+              {t('Playback.LockedHint') || 'Controls locked against accidental taps. Tap Unlock above.'}
             </div>
           )}
 
-          <div style={{ marginTop: 14, fontSize: '.74rem', color: 'var(--text-3)' }}>
+          {/* Desktop keyboard shortcut hints */}
+          <div className="playback-kbd-hints" aria-hidden="true">
+            <span className="kbd-chip"><span className="kbd-key">Space</span> {t('Playback.ShortcutSpace')}</span>
+            <span className="kbd-chip"><span className="kbd-key">←/→</span> {t('Playback.ShortcutArrows')}</span>
+            <span className="kbd-chip"><span className="kbd-key">R</span> {t('Playback.ShortcutRestart')}</span>
+            <span className="kbd-chip"><span className="kbd-key">M</span> {t('Playback.ShortcutMute')}</span>
+            <span className="kbd-chip"><span className="kbd-key">L</span> {t('Playback.ShortcutLock')}</span>
+          </div>
+
+          <div style={{ marginTop: 12, fontSize: '.76rem', color: 'var(--text-3)' }}>
             {t('Playback.BackgroundWebNote') || 'Tip: Keep screen active or use the Android app for uninterrupted background audio.'}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   DndContext,
   closestCenter,
@@ -18,6 +18,20 @@ import { CSS } from '@dnd-kit/utilities';
 import { useConfig } from '../contexts/ConfigContext';
 import { calculateSectionDuration, formatDuration } from '../utils/routineCalculations';
 import { getIntervalToolBadges } from '../utils/intervalTools';
+import {
+  GripIcon,
+  EditIcon,
+  CopyIcon,
+  TrashIcon,
+  FolderIcon,
+  LinkIcon,
+  UnlinkIcon,
+  SaveIcon,
+  PlusIcon,
+  MoreHorizontalIcon,
+  LayersIcon,
+  ChevronDownIcon
+} from './Icons';
 
 function NestedSortableInterval({
   iv,
@@ -27,7 +41,7 @@ function NestedSortableInterval({
   onDelete,
   onDuplicate
 }) {
-  const { config } = useConfig();
+  const { config, t } = useConfig();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: iv.id });
 
   const style = {
@@ -37,7 +51,7 @@ function NestedSortableInterval({
   };
 
   const durLabel = iv.unit === 'minutes' ? `${iv.duration}m` : `${iv.duration}s`;
-  const typeDef = config.intervalTypes.find((t) => t.value === iv.type) || {
+  const typeDef = config.intervalTypes.find((ty) => ty.value === iv.type) || {
     label: iv.type,
     color: 'var(--text-3)',
     icon: ''
@@ -47,7 +61,15 @@ function NestedSortableInterval({
 
   return (
     <div ref={setNodeRef} style={style} className="interval-item section-nested-interval">
-      <span className="interval-drag" {...attributes} {...listeners} title="Reorder">⠿</span>
+      <span
+        className="interval-drag"
+        {...attributes}
+        {...listeners}
+        title={t('Hint.DragToReorder') || 'Reorder'}
+        aria-label={t('Hint.DragToReorder') || 'Reorder'}
+      >
+        <GripIcon size={16} />
+      </span>
       <div className="interval-info">
         <div className="interval-info-top">
           <span
@@ -62,7 +84,7 @@ function NestedSortableInterval({
           <span className="interval-name">{durLabel}</span>
           {iv.repeatTarget && (
             <span className="interval-image-badge" style={{ color: 'var(--primary)' }}>
-              🎯 {iv.repeatTarget}
+              {iv.repeatTarget}
             </span>
           )}
           {imagesCount > 0 && (
@@ -81,12 +103,36 @@ function NestedSortableInterval({
           ))}
         </div>
         {iv.description && <div className="interval-desc">{iv.description}</div>}
-        {iv.notes && <div className="interval-desc" style={{ opacity: 0.75, fontSize: '.76rem' }}>📝 {iv.notes}</div>}
+        {iv.notes && <div className="interval-desc" style={{ opacity: 0.85, fontSize: '.78rem' }}>{iv.notes}</div>}
       </div>
       <div className="interval-actions">
-        <button type="button" className="icon-btn" title="Edit" onClick={() => onEdit(iv, index, path)}>✏️</button>
-        <button type="button" className="icon-btn" title="Duplicate" onClick={() => onDuplicate(index, path)}>📋</button>
-        <button type="button" className="icon-btn danger" title="Delete" onClick={() => onDelete([index], path)}>🗑</button>
+        <button
+          type="button"
+          className="icon-btn"
+          title={t('Manage.Edit') || 'Edit'}
+          aria-label={t('Hint.EditInterval') || 'Edit interval'}
+          onClick={() => onEdit(iv, index, path)}
+        >
+          <EditIcon size={15} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          title={t('Manage.Duplicate') || 'Duplicate'}
+          aria-label={t('Hint.DuplicateInterval') || 'Duplicate interval'}
+          onClick={() => onDuplicate(index, path)}
+        >
+          <CopyIcon size={15} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn danger"
+          title={t('Manage.Delete') || 'Delete'}
+          aria-label={t('Hint.DeleteInterval') || 'Delete interval'}
+          onClick={() => onDelete([index], path)}
+        >
+          <TrashIcon size={15} />
+        </button>
       </div>
     </div>
   );
@@ -116,6 +162,28 @@ export default function SectionItemEditor({
   const [isEditingName, setIsEditingName] = useState(false);
   const [nameVal, setNameVal] = useState(section.name || '');
   const [collapsed, setCollapsed] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef(null);
+
+  useEffect(() => {
+    setNameVal(section.name || '');
+  }, [section.name]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onOutside = (e) => {
+      if (menuRef.current && !menuRef.current.contains(e.target)) setMenuOpen(false);
+    };
+    const onEsc = (e) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onOutside);
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [menuOpen]);
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: section.id
@@ -154,6 +222,10 @@ export default function SectionItemEditor({
 
   const handleKeyDown = (e) => {
     if (e.key === 'Enter') handleNameBlur();
+    if (e.key === 'Escape') {
+      setNameVal(section.name || '');
+      setIsEditingName(false);
+    }
   };
 
   const handleChildDragEnd = (event) => {
@@ -167,7 +239,7 @@ export default function SectionItemEditor({
   };
 
   const depthClass = `section-card depth-${Math.min(depth, 3)}`;
-  const levelLabel = depth === 1 ? 'L1 · Section' : depth === 2 ? 'L2 · Sub-section' : 'L3 · Sub-section';
+  const levelLabel = `L${depth}`;
 
   let nestedIntervalCount = 0;
   function countIv(list) {
@@ -183,28 +255,49 @@ export default function SectionItemEditor({
 
   return (
     <div ref={setNodeRef} style={style} className={`${depthClass}${collapsed ? ' section-collapsed' : ''}`}>
-      {/* Section Header */}
+      {/* Decluttered Section Header */}
       <div className="section-card-header">
         <div className="section-card-header-left">
-          <span className="section-drag-handle" {...attributes} {...listeners} title="Reorder Section">⠿</span>
+          <span
+            className="section-drag-handle"
+            {...attributes}
+            {...listeners}
+            title={t('Hint.DragToReorder') || 'Reorder Section'}
+            aria-label={t('Hint.DragToReorder') || 'Reorder Section'}
+          >
+            <GripIcon size={16} />
+          </span>
           <button
             type="button"
             className="section-collapse-btn"
             onClick={() => setCollapsed((c) => !c)}
             title={collapsed ? 'Expand section' : 'Collapse section'}
+            aria-label={collapsed ? 'Expand section' : 'Collapse section'}
             aria-expanded={!collapsed}
+            style={{ minWidth: 32, minHeight: 32 }}
           >
-            <span className={`section-collapse-chevron${collapsed ? ' is-collapsed' : ''}`}>▼</span>
+            <ChevronDownIcon
+              size={16}
+              className={`section-collapse-chevron${collapsed ? ' is-collapsed' : ''}`}
+            />
           </button>
-          <span className="section-icon">📁</span>
+          <FolderIcon size={16} style={{ color: 'var(--primary)' }} />
           <span className="section-level-badge">{levelLabel}</span>
           {section.sourceTemplateId && (
             <span
               className="section-level-badge"
-              style={{ background: 'rgba(16,185,129,0.16)', color: '#34d399', border: '1px solid rgba(16,185,129,0.35)' }}
+              style={{
+                background: 'rgba(16,185,129,0.14)',
+                color: '#10b981',
+                border: '1px solid rgba(16,185,129,0.35)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 4
+              }}
               title={t('TemplateLink.LinkedBadgeHint') || 'Linked to section template'}
             >
-              🔗 {templatesById[section.sourceTemplateId]?.name || (t('TemplateLink.Linked') || 'Linked')}
+              <LinkIcon size={12} />
+              <span>{templatesById[section.sourceTemplateId]?.name || (t('TemplateLink.Linked') || 'Linked')}</span>
             </span>
           )}
           {isEditingName ? (
@@ -213,91 +306,121 @@ export default function SectionItemEditor({
               className="form-input section-name-input"
               value={nameVal}
               autoFocus
+              aria-label={t('CreateEdit.SectionName') || 'Section Name'}
               onChange={(e) => setNameVal(e.target.value)}
               onBlur={handleNameBlur}
               onKeyDown={handleKeyDown}
             />
           ) : (
-            <div className="section-title" onClick={() => setIsEditingName(true)} title="Click to rename section">
+            <button
+              type="button"
+              className="section-title"
+              style={{ background: 'none', border: 'none', fontFamily: 'inherit' }}
+              onClick={() => setIsEditingName(true)}
+              title={t('Hint.EditSectionName') || 'Click to rename section'}
+            >
               <span>{section.name || `Section L${depth}`}</span>
-              <span className="section-rename-icon">✏️</span>
-            </div>
+              <EditIcon size={13} className="section-rename-icon" />
+            </button>
           )}
         </div>
 
         <div className="section-card-header-right">
           <div className="section-duration-badge" title={t('CreateEdit.SectionTotal')}>
-            {repetitions > 1 ? `🔁 ${repetitions}× · ` : ''}⏱ {formattedTotal} · {nestedIntervalCount} {t('Manage.IntervalCount')}
+            {repetitions > 1 ? `${repetitions}× · ` : ''}{formattedTotal} · {nestedIntervalCount} {t('Manage.IntervalCount')}
           </div>
 
           <button
             type="button"
-            className="btn btn-ghost btn-xs"
+            className="btn btn-primary btn-xs"
+            style={{ minHeight: 34 }}
             onClick={() => onAddIntervalToSection(path)}
             title={t('CreateEdit.AddIntervalToSection')}
           >
-            + {t('CreateEdit.AddInterval')}
+            <PlusIcon size={14} />
+            <span>{t('CreateEdit.AddInterval')}</span>
           </button>
 
-          {depth < 3 && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs"
-              onClick={() => onAddSubsection(path, depth + 1)}
-              title={`Add Level ${depth + 1} Sub-section`}
-            >
-              📁 + Sub-section
-            </button>
-          )}
-
-          {depth < 3 && onOpenTemplatePicker && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-xs"
-              onClick={() => onOpenTemplatePicker(path, depth)}
-              title="Insert section template here"
-            >
-              📑 Template
-            </button>
-          )}
-
-          {section.sourceTemplateId && onRequestUnlinkSection && (
+          {/* Secondary Actions Overflow Menu */}
+          <div className="overflow-menu-wrap" ref={menuRef}>
             <button
               type="button"
               className="icon-btn"
-              onClick={() => onRequestUnlinkSection(path, section)}
-              title={t('TemplateLink.UnlinkBtn') || 'Unlink from template'}
+              onClick={() => setMenuOpen((o) => !o)}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-label={t('Common.MoreActions') || 'More actions'}
+              title={t('Common.MoreActions') || 'More actions'}
             >
-              🔓
+              <MoreHorizontalIcon size={16} />
             </button>
-          )}
 
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => onSaveSectionAsTemplate(section)}
-            title={t('CreateEdit.SaveAsTemplate')}
-          >
-            💾
-          </button>
-
-          <button
-            type="button"
-            className="icon-btn"
-            onClick={() => onDuplicateSection(path)}
-            title={t('CreateEdit.DuplicateSection')}
-          >
-            📋
-          </button>
-
-          <button
-            type="button"
-            className="icon-btn danger"
-            onClick={() => onDeleteSection(path)}
-            title={t('CreateEdit.DeleteSection')}
-          >
-            🗑
-          </button>
+            {menuOpen && (
+              <div className="overflow-menu-panel" role="menu">
+                {depth < 3 && (
+                  <button
+                    type="button"
+                    className="nav-account-menu-item"
+                    role="menuitem"
+                    onClick={() => { setMenuOpen(false); onAddSubsection(path, depth + 1); }}
+                  >
+                    <FolderIcon size={15} />
+                    <span>+ {t('CreateEdit.AddSection') || 'Sub-section'} (L{depth + 1})</span>
+                  </button>
+                )}
+                {depth < 3 && onOpenTemplatePicker && (
+                  <button
+                    type="button"
+                    className="nav-account-menu-item"
+                    role="menuitem"
+                    onClick={() => { setMenuOpen(false); onOpenTemplatePicker(path, depth); }}
+                  >
+                    <LayersIcon size={15} />
+                    <span>{t('CreateEdit.FromTemplate') || 'Insert Template'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="nav-account-menu-item"
+                  role="menuitem"
+                  onClick={() => { setMenuOpen(false); onSaveSectionAsTemplate(section); }}
+                >
+                  <SaveIcon size={15} />
+                  <span>{t('CreateEdit.SaveAsTemplate')}</span>
+                </button>
+                <button
+                  type="button"
+                  className="nav-account-menu-item"
+                  role="menuitem"
+                  onClick={() => { setMenuOpen(false); onDuplicateSection(path); }}
+                >
+                  <CopyIcon size={15} />
+                  <span>{t('CreateEdit.DuplicateSection')}</span>
+                </button>
+                {section.sourceTemplateId && onRequestUnlinkSection && (
+                  <button
+                    type="button"
+                    className="nav-account-menu-item"
+                    role="menuitem"
+                    onClick={() => { setMenuOpen(false); onRequestUnlinkSection(path, section); }}
+                  >
+                    <UnlinkIcon size={15} />
+                    <span>{t('TemplateLink.UnlinkBtn') || 'Unlink from template'}</span>
+                  </button>
+                )}
+                <div style={{ borderTop: '1px solid var(--border)', margin: '4px 0' }} />
+                <button
+                  type="button"
+                  className="nav-account-menu-item danger"
+                  role="menuitem"
+                  onClick={() => { setMenuOpen(false); onDeleteSection(path, section); }}
+                >
+                  <TrashIcon size={15} />
+                  <span>{t('CreateEdit.DeleteSection')}</span>
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -317,7 +440,7 @@ export default function SectionItemEditor({
           }}
         >
           <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span>🔁 {t('Section.Repetitions') || 'Rounds'}:</span>
+            <span>{t('Section.Repetitions') || 'Rounds'}:</span>
             <input
               type="number"
               min={1}
@@ -333,7 +456,7 @@ export default function SectionItemEditor({
             />
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span>💧 {t('Section.RestBetweenReps') || 'Rest between rounds (s)'}:</span>
+            <span>{t('Section.RestBetweenReps') || 'Rest between rounds (s)'}:</span>
             <input
               type="number"
               min={0}
@@ -349,7 +472,7 @@ export default function SectionItemEditor({
             />
           </label>
           <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <span>🌬️ {t('Section.RestAfterBlock') || 'Rest after block (s)'}:</span>
+            <span>{t('Section.RestAfterBlock') || 'Rest after block (s)'}:</span>
             <input
               type="number"
               min={0}
@@ -370,15 +493,15 @@ export default function SectionItemEditor({
       {/* Collapsed summary pill */}
       {collapsed && (
         <div className="section-collapsed-summary">
-          {repetitions > 1 && <span className="collapsed-pill">🔁 {repetitions}×</span>}
+          {repetitions > 1 && <span className="collapsed-pill">{repetitions}×</span>}
           {subSectionCount > 0 && (
-            <span className="collapsed-pill">📁 {subSectionCount} sub-section{subSectionCount !== 1 ? 's' : ''}</span>
+            <span className="collapsed-pill">{subSectionCount} {t('Common.SubSections') || 'sub-sections'}</span>
           )}
           {directIntervalCount > 0 && (
-            <span className="collapsed-pill">⏱ {directIntervalCount} interval{directIntervalCount !== 1 ? 's' : ''}</span>
+            <span className="collapsed-pill">{directIntervalCount} {t('Manage.IntervalCount')}</span>
           )}
           {subSectionCount === 0 && directIntervalCount === 0 && (
-            <span className="collapsed-pill" style={{ opacity: 0.5 }}>Empty</span>
+            <span className="collapsed-pill" style={{ opacity: 0.7 }}>Empty</span>
           )}
           <span className="collapsed-pill" style={{ color: 'var(--primary)', fontWeight: 600 }}>{formattedTotal}</span>
         </div>
@@ -390,13 +513,15 @@ export default function SectionItemEditor({
           {childItems.length === 0 ? (
             <div className="section-empty">
               <p>{t('CreateEdit.EmptySection')}</p>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button type="button" className="btn btn-primary btn-xs" onClick={() => onAddIntervalToSection(path)}>
-                  + {t('CreateEdit.AddInterval')}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', justifyContent: 'center' }}>
+                <button type="button" className="btn btn-primary btn-xs" style={{ minHeight: 34 }} onClick={() => onAddIntervalToSection(path)}>
+                  <PlusIcon size={14} />
+                  <span>{t('CreateEdit.AddInterval')}</span>
                 </button>
                 {depth < 3 && (
-                  <button type="button" className="btn btn-ghost btn-xs" onClick={() => onAddSubsection(path, depth + 1)}>
-                    📁 + Sub-section
+                  <button type="button" className="btn btn-ghost btn-xs" style={{ minHeight: 34 }} onClick={() => onAddSubsection(path, depth + 1)}>
+                    <FolderIcon size={14} />
+                    <span>+ {t('CreateEdit.AddSection') || 'Sub-section'}</span>
                   </button>
                 )}
               </div>

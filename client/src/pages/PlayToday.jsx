@@ -3,7 +3,16 @@ import { Link } from 'react-router-dom';
 import { getRoutines, updateRoutine } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
 import { getRoutineStats, flattenRoutineItems } from '../utils/routineCalculations';
-import { isRoutineScheduledOnDate, buildMonthCalendarCells } from '../utils/trackingStats';
+import { isRoutineScheduledOnDate, buildMonthCalendarCells, toLocalDateKey } from '../utils/trackingStats';
+import {
+  PlayIcon,
+  PauseIcon,
+  CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  FolderIcon
+} from '../components/Icons';
 
 const DAY_ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
@@ -16,6 +25,7 @@ export default function PlayToday() {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
   });
+  const [selectedCalDateKey, setSelectedCalDateKey] = useState(() => toLocalDateKey(new Date()));
 
   const getTypeInfo = (typeVal) => {
     const found = config?.intervalTypes?.find((it) => it.value === typeVal);
@@ -30,6 +40,8 @@ export default function PlayToday() {
   }, []);
 
   const todayDate = new Date();
+  const todayKey = toLocalDateKey(todayDate);
+
   const todayRoutines = useMemo(() => {
     const list = allRoutines.filter((r) => {
       if (!r.schedule || !r.schedule.daysOfWeek || r.schedule.daysOfWeek.length === 0) return true;
@@ -52,6 +64,16 @@ export default function PlayToday() {
     [calMonth]
   );
 
+  const selectedDayRoutines = useMemo(() => {
+    if (!selectedCalDateKey) return [];
+    const [y, m, d] = selectedCalDateKey.split('-').map(Number);
+    if (!y || !m || !d) return [];
+    const dt = new Date(y, m - 1, d);
+    return allRoutines
+      .filter((r) => isRoutineScheduledOnDate(r, dt))
+      .sort((a, b) => (a.schedule?.timeOfDay || '99:99').localeCompare(b.schedule?.timeOfDay || '99:99'));
+  }, [allRoutines, selectedCalDateKey]);
+
   const toggleScheduleActive = async (routine) => {
     if (!routine.schedule) return;
     const nextSched = { ...routine.schedule, isActive: routine.schedule.isActive === false };
@@ -63,25 +85,37 @@ export default function PlayToday() {
     }
   };
 
-  const todayLabel = todayDate.toLocaleDateString(undefined, {
+  const locale = config?.language === 'es' ? 'es-ES' : 'en-US';
+
+  const todayLabel = todayDate.toLocaleDateString(locale, {
     weekday: 'long',
     month: 'long',
     day: 'numeric'
   });
 
-  const monthTitle = new Date(calMonth.year, calMonth.month, 1).toLocaleDateString(undefined, {
+  const monthTitle = new Date(calMonth.year, calMonth.month, 1).toLocaleDateString(locale, {
     month: 'long',
     year: 'numeric'
   });
+
+  const selectedDayFormatted = useMemo(() => {
+    if (!selectedCalDateKey) return '';
+    const [y, m, d] = selectedCalDateKey.split('-').map(Number);
+    return new Date(y, m - 1, d).toLocaleDateString(locale, {
+      weekday: 'long',
+      month: 'short',
+      day: 'numeric'
+    });
+  }, [selectedCalDateKey, locale]);
 
   return (
     <div className="page-container">
       <div className="page-header">
         <div>
           <h1 className="page-title">{t('PlayToday.Title')}</h1>
-          <p className="page-subtitle">{todayLabel}</p>
+          <p className="page-subtitle" style={{ textTransform: 'capitalize' }}>{todayLabel}</p>
         </div>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="tablist" aria-label="Schedule view">
           {[
             { id: 'today', label: t('PlayToday.ViewToday') || 'Today' },
             { id: 'week', label: t('PlayToday.ViewWeek') || 'Weekly' },
@@ -90,6 +124,8 @@ export default function PlayToday() {
             <button
               key={tab.id}
               type="button"
+              role="tab"
+              aria-selected={view === tab.id}
               className={`period-pill ${view === tab.id ? 'active' : ''}`}
               onClick={() => setView(tab.id)}
             >
@@ -99,11 +135,16 @@ export default function PlayToday() {
         </div>
       </div>
 
-      {loading && <p style={{ color: 'var(--text-2)', textAlign: 'center', padding: 60 }}>Loading…</p>}
+      {loading && (
+        <div className="play-grid">
+          <div className="skeleton skeleton-card" style={{ height: 170 }} />
+          <div className="skeleton skeleton-card" style={{ height: 170 }} />
+          <div className="skeleton skeleton-card" style={{ height: 170 }} />
+        </div>
+      )}
 
       {!loading && view === 'today' && todayRoutines.length === 0 && (
         <div className="empty-state">
-          <div className="empty-icon">🎯</div>
           <p>{t('PlayToday.NoRoutines')}</p>
           <Link to="/create" className="btn btn-primary">{t('Nav.Create')}</Link>
         </div>
@@ -118,12 +159,17 @@ export default function PlayToday() {
               <div className="play-card" key={r.id}>
                 <div className="play-card-name">{r.name}</div>
                 <div className="play-card-meta">
-                  {r.activity && <span style={{ color: 'var(--primary)', fontWeight: 500 }}>{r.activity}</span>}
-                  <span>⏱ {stats.formattedDuration}</span>
-                  {stats.sectionCount > 0 && <span>📁 {stats.sectionCount} {t('Manage.SectionCount')}</span>}
+                  {r.activity && <span style={{ color: 'var(--primary)', fontWeight: 600 }}>{r.activity}</span>}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <ClockIcon size={13} /> {stats.formattedDuration}
+                  </span>
+                  {stats.sectionCount > 0 && (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <FolderIcon size={13} /> {stats.sectionCount} {t('Manage.SectionCount')}
+                    </span>
+                  )}
                   <span>{stats.intervalCount} {t('Manage.IntervalCount')}</span>
-                  {r.schedule?.timeOfDay && <span>🕐 {r.schedule.timeOfDay}</span>}
-                  {r.schedule?.reminderEnabled && <span>🔔</span>}
+                  {r.schedule?.timeOfDay && <span>{r.schedule.timeOfDay}</span>}
                 </div>
                 <div className="play-card-intervals">
                   {flatIntervals.slice(0, 4).map((iv, idx) => {
@@ -135,9 +181,9 @@ export default function PlayToday() {
                         style={{
                           marginRight: 4,
                           marginBottom: 4,
-                          backgroundColor: `${tInfo.color}33`,
+                          backgroundColor: `${tInfo.color}26`,
                           color: tInfo.color,
-                          border: `1px solid ${tInfo.color}66`
+                          border: `1px solid ${tInfo.color}55`
                         }}
                       >
                         {tInfo.label}
@@ -145,11 +191,14 @@ export default function PlayToday() {
                     );
                   })}
                   {flatIntervals.length > 4 && (
-                    <span style={{ fontSize: '.8rem', color: 'var(--text-3)' }}>+{flatIntervals.length - 4} more</span>
+                    <span style={{ fontSize: '.8rem', color: 'var(--text-3)' }}>
+                      +{flatIntervals.length - 4} {t('Common.More') || 'more'}
+                    </span>
                   )}
                 </div>
-                <Link to={`/playback/${r.id}`} className="btn btn-glow" style={{ alignSelf: 'flex-start' }}>
-                  {t('PlayToday.Start')}
+                <Link to={`/playback/${r.id}`} className="btn btn-glow" style={{ alignSelf: 'flex-start', marginTop: 'auto' }}>
+                  <PlayIcon size={16} />
+                  <span>{t('PlayToday.Start')}</span>
                 </Link>
               </div>
             );
@@ -162,25 +211,37 @@ export default function PlayToday() {
           {weeklyPlan.map((day) => (
             <div key={day.dayKey} className="card" style={{ padding: 14 }}>
               <div style={{ fontWeight: 700, textTransform: 'uppercase', fontSize: '.85rem', color: 'var(--primary)', marginBottom: 8 }}>
-                {day.dayKey}
+                {t(`Common.Day_${day.dayKey}`) || day.dayKey}
               </div>
               {day.routines.length === 0 ? (
                 <p style={{ fontSize: '.82rem', color: 'var(--text-3)', margin: 0 }}>—</p>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {day.routines.map((r) => (
-                    <div key={r.id} className="routine-row" style={{ padding: '8px 12px' }}>
+                    <div key={r.id} className="routine-row" style={{ padding: '10px 12px' }}>
                       <div className="routine-row-info">
                         <strong>{r.schedule?.timeOfDay ? `${r.schedule.timeOfDay} · ` : ''}{r.name}</strong>
                         <span style={{ fontSize: '.78rem', color: 'var(--text-3)', marginLeft: 8 }}>
-                          ⏱ {getRoutineStats(r).formattedDuration}
+                          {getRoutineStats(r).formattedDuration}
                         </span>
                       </div>
                       <div className="routine-row-actions">
-                        <button type="button" className="btn btn-ghost btn-xs" onClick={() => toggleScheduleActive(r)}>
-                          {r.schedule?.isActive === false ? '⏸' : '✅'}
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          onClick={() => toggleScheduleActive(r)}
+                          aria-label={r.schedule?.isActive === false ? 'Resume schedule' : 'Pause schedule'}
+                          title={r.schedule?.isActive === false ? 'Resume schedule' : 'Pause schedule'}
+                        >
+                          {r.schedule?.isActive === false ? <PauseIcon size={14} /> : <CheckIcon size={14} style={{ color: 'var(--success)' }} />}
                         </button>
-                        <Link to={`/playback/${r.id}`} className="btn btn-glow btn-xs">▶</Link>
+                        <Link
+                          to={`/playback/${r.id}`}
+                          className="btn btn-glow btn-sm"
+                          aria-label={`${t('PlayToday.Start')} ${r.name}`}
+                        >
+                          <PlayIcon size={14} />
+                        </Link>
                       </div>
                     </div>
                   ))}
@@ -192,55 +253,103 @@ export default function PlayToday() {
       )}
 
       {!loading && view === 'month' && (
-        <div className="card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setCalMonth((p) => { const d = new Date(p.year, p.month - 1, 1); return { year: d.getFullYear(), month: d.getMonth() }; })}
-            >
-              ◀
-            </button>
-            <strong style={{ textTransform: 'capitalize' }}>{monthTitle}</strong>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setCalMonth((p) => { const d = new Date(p.year, p.month + 1, 1); return { year: d.getFullYear(), month: d.getMonth() }; })}
-            >
-              ▶
-            </button>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+          <div className="card">
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Previous month"
+                onClick={() => setCalMonth((p) => { const d = new Date(p.year, p.month - 1, 1); return { year: d.getFullYear(), month: d.getMonth() }; })}
+              >
+                <ChevronLeftIcon size={16} />
+              </button>
+              <strong style={{ textTransform: 'capitalize' }}>{monthTitle}</strong>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="Next month"
+                onClick={() => setCalMonth((p) => { const d = new Date(p.year, p.month + 1, 1); return { year: d.getFullYear(), month: d.getMonth() }; })}
+              >
+                <ChevronRightIcon size={16} />
+              </button>
+            </div>
+
+            <div className="month-cal-headers">
+              {DAY_ORDER.map((dk) => (
+                <div key={dk}>{t(`Common.DayInitial_${dk}`) || dk.charAt(0).toUpperCase()}</div>
+              ))}
+            </div>
+
+            <div className="month-cal-grid">
+              {monthCells.map((cell, idx) => {
+                if (!cell) return <div key={`m-empty-${idx}`} />;
+                const cellDate = new Date(calMonth.year, calMonth.month, cell.day);
+                const scheduled = allRoutines.filter((r) => isRoutineScheduledOnDate(r, cellDate));
+                const isToday = cell.dateKey === todayKey;
+                const isSelected = cell.dateKey === selectedCalDateKey;
+                return (
+                  <button
+                    type="button"
+                    key={cell.dateKey}
+                    className={`month-cal-cell${scheduled.length ? ' has-items' : ''}${isToday ? ' is-today' : ''}${isSelected ? ' is-selected' : ''}`}
+                    onClick={() => setSelectedCalDateKey(cell.dateKey)}
+                    aria-pressed={isSelected}
+                    aria-label={`${cell.dateKey}, ${scheduled.length} workouts`}
+                  >
+                    <div style={{ fontWeight: isToday || scheduled.length ? 700 : 500, color: isToday ? 'var(--success)' : 'inherit' }}>
+                      {cell.day}
+                    </div>
+                    {scheduled.slice(0, 2).map((r) => (
+                      <span
+                        key={r.id}
+                        className="month-cal-preview-label"
+                        style={{ display: 'block', color: 'var(--primary)', fontSize: '.7rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', width: '100%' }}
+                      >
+                        {r.name}
+                      </span>
+                    ))}
+                    {scheduled.length > 0 && (
+                      <div className="month-cal-dots">
+                        {scheduled.slice(0, 4).map((r) => (
+                          <span key={r.id} className="month-cal-dot" />
+                        ))}
+                      </div>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 6 }}>
-            {monthCells.map((cell, idx) => {
-              if (!cell) return <div key={`m-empty-${idx}`} />;
-              const cellDate = new Date(calMonth.year, calMonth.month, cell.day);
-              const scheduled = allRoutines.filter((r) => isRoutineScheduledOnDate(r, cellDate));
-              return (
-                <div
-                  key={cell.dateKey}
-                  style={{
-                    minHeight: 74,
-                    padding: 6,
-                    borderRadius: 8,
-                    border: '1px solid var(--border)',
-                    background: scheduled.length ? 'rgba(99,102,241,0.12)' : 'var(--surface-2)',
-                    fontSize: '.74rem'
-                  }}
-                >
-                  <div style={{ fontWeight: 700, marginBottom: 4 }}>{cell.day}</div>
-                  {scheduled.slice(0, 2).map((r) => (
-                    <Link
-                      key={r.id}
-                      to={`/playback/${r.id}`}
-                      style={{ display: 'block', color: 'var(--primary)', fontSize: '.7rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
-                    >
-                      {r.schedule?.timeOfDay ? `${r.schedule.timeOfDay} ` : ''}{r.name}
+
+          {/* Selected Day Workout List (mobile-friendly tap-to-inspect detail panel) */}
+          <div className="card">
+            <h2 style={{ fontSize: '1.02rem', marginBottom: 12, textTransform: 'capitalize' }}>
+              {t('PlayToday.SelectedDayTitle', { date: selectedDayFormatted }) || `Workouts for ${selectedDayFormatted}`}
+            </h2>
+            {selectedDayRoutines.length === 0 ? (
+              <p style={{ fontSize: '.86rem', color: 'var(--text-3)', margin: 0 }}>
+                {t('PlayToday.NoScheduledDay') || 'No routines scheduled for this day.'}
+              </p>
+            ) : (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {selectedDayRoutines.map((r) => (
+                  <div key={r.id} className="routine-row" style={{ padding: '10px 14px' }}>
+                    <div className="routine-row-info">
+                      <div style={{ fontWeight: 600 }}>{r.name}</div>
+                      <div style={{ fontSize: '.8rem', color: 'var(--text-3)' }}>
+                        {r.schedule?.timeOfDay ? `${r.schedule.timeOfDay} · ` : ''}
+                        {getRoutineStats(r).formattedDuration} · {getRoutineStats(r).intervalCount} {t('Manage.IntervalCount')}
+                      </div>
+                    </div>
+                    <Link to={`/playback/${r.id}`} className="btn btn-glow btn-sm">
+                      <PlayIcon size={14} />
+                      <span>{t('PlayToday.Start')}</span>
                     </Link>
-                  ))}
-                  {scheduled.length > 2 && <span style={{ fontSize: '.68rem', color: 'var(--text-3)' }}>+{scheduled.length - 2}</span>}
-                </div>
-              );
-            })}
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}

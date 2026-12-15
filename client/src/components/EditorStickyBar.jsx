@@ -1,5 +1,6 @@
 import React from 'react';
 import { useConfig } from '../contexts/ConfigContext';
+import { FolderIcon, LayersIcon, PlusIcon, ClockIcon } from './Icons';
 
 export default function EditorStickyBar({
   visible = false,
@@ -23,7 +24,7 @@ export default function EditorStickyBar({
         {/* Left: Live Duration & Stats */}
         <div className="editor-sticky-stats">
           <div className="editor-sticky-pill duration-pill">
-            <span className="editor-sticky-pill-icon">⏱</span>
+            <span className="editor-sticky-pill-icon"><ClockIcon size={15} /></span>
             <span className="editor-sticky-pill-label">{t('CreateEdit.TotalDuration') || 'Total'}:</span>
             <span className="editor-sticky-pill-value duration-highlight">
               {stats.formattedDuration}
@@ -31,11 +32,11 @@ export default function EditorStickyBar({
           </div>
           <div className="editor-sticky-substats">
             <span className="editor-sticky-substat">
-              📁 {stats.sectionCount} {t('CreateEdit.SummarySections') || 'sections'}
+              {stats.sectionCount} {t('CreateEdit.SummarySections') || 'sections'}
             </span>
             <span className="editor-sticky-dot">·</span>
             <span className="editor-sticky-substat">
-              ⚡ {stats.intervalCount} {t('CreateEdit.SummaryIntervals') || 'intervals'}
+              {stats.intervalCount} {t('CreateEdit.SummaryIntervals') || 'intervals'}
             </span>
           </div>
         </div>
@@ -49,7 +50,8 @@ export default function EditorStickyBar({
               onClick={onAddBlankSection}
               title={t('CreateEdit.AddBlankSection') || 'Add Blank Section'}
             >
-              📁 + {t('CreateEdit.AddBlankSection') || 'Section'}
+              <FolderIcon size={15} />
+              <span>+ {t('CreateEdit.AddBlankSection') || 'Section'}</span>
             </button>
           )}
 
@@ -60,7 +62,8 @@ export default function EditorStickyBar({
               onClick={onOpenTemplatePicker}
               title={t('CreateEdit.FromTemplate') || 'From Template...'}
             >
-              📑 {t('CreateEdit.FromTemplate') || 'Template...'}
+              <LayersIcon size={15} />
+              <span>{t('CreateEdit.FromTemplate') || 'Template...'}</span>
             </button>
           )}
 
@@ -71,7 +74,8 @@ export default function EditorStickyBar({
               onClick={onAddInterval}
               title={t('CreateEdit.AddInterval') || 'Add Interval'}
             >
-              + {t('CreateEdit.AddInterval') || 'Add Interval'}
+              <PlusIcon size={15} />
+              <span>{t('CreateEdit.AddInterval') || 'Add Interval'}</span>
             </button>
           )}
 

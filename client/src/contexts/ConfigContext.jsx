@@ -140,7 +140,10 @@ export function ConfigProvider({ children }) {
     if (config?.theme) {
       document.documentElement.setAttribute('data-theme', config.theme);
     }
-  }, [config?.theme]);
+    if (config?.language) {
+      document.documentElement.lang = config.language;
+    }
+  }, [config?.theme, config?.language]);
 
   const saveConfig = async (newConfig) => {
     try {
@@ -173,7 +176,17 @@ export function ConfigProvider({ children }) {
   };
 
   if (loading) {
-    return <div className="loading-overlay">Loading...</div>;
+    return (
+      <div className="page-container" style={{ paddingTop: 96 }}>
+        <div className="skeleton skeleton-card" style={{ height: 140, marginBottom: 20 }} />
+        <div className="stats-grid">
+          <div className="skeleton skeleton-card" />
+          <div className="skeleton skeleton-card" />
+          <div className="skeleton skeleton-card" />
+          <div className="skeleton skeleton-card" />
+        </div>
+      </div>
+    );
   }
 
   return (

@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useConfig } from '../contexts/ConfigContext';
 import { calculateSectionDuration, formatDuration, calculateSubtreeDepth } from '../utils/routineCalculations';
+import Modal from './Modal';
+import { TrashIcon, PlusIcon } from './Icons';
 
 export default function SectionTemplatePickerModal({
   templates = [],
@@ -38,21 +40,18 @@ export default function SectionTemplatePickerModal({
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal modal-lg" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div>
-            <h3 className="modal-title">{t('TemplateModal.PickerTitle')}</h3>
-            <p className="modal-subtitle" style={{ fontSize: '0.85rem', color: 'var(--text-3)', marginTop: 2 }}>
-              {t('TemplateModal.PickerSubtitle')}
-              {targetDepth > 0 && ` · Inserting at Level ${targetDepth + 1} (Max remaining depth: ${3 - targetDepth})`}
-            </p>
-          </div>
-          <button type="button" className="modal-close" onClick={onClose}>
-            ✕
-          </button>
-        </div>
-
+    <Modal
+      title={t('TemplateModal.PickerTitle')}
+      subtitle={`${t('TemplateModal.PickerSubtitle')}${targetDepth > 0 ? ` · Level ${targetDepth + 1} (max depth: ${3 - targetDepth})` : ''}`}
+      size="lg"
+      onClose={onClose}
+      closeLabel={t('Common.Close') || 'Close'}
+      footer={
+        <button type="button" className="btn btn-ghost" onClick={onClose}>
+          {t('CreateEdit.Cancel')}
+        </button>
+      }
+    >
         <div className="modal-body" style={{ maxHeight: '65vh', overflowY: 'auto' }}>
           {templates.length > 0 && (
             <div style={{ marginBottom: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -238,13 +237,14 @@ export default function SectionTemplatePickerModal({
                         <button
                           type="button"
                           className="icon-btn danger"
-                          title="Delete Template"
+                          title={t('Manage.Delete') || 'Delete Template'}
+                          aria-label={t('Manage.Delete') || 'Delete Template'}
                           onClick={(e) => {
                             e.stopPropagation();
                             setConfirmDeleteId(tpl.id);
                           }}
                         >
-                          🗑
+                          <TrashIcon size={15} />
                         </button>
                       )}
 
@@ -258,7 +258,8 @@ export default function SectionTemplatePickerModal({
                           onClose();
                         }}
                       >
-                        + {t('TemplateModal.InsertBtn')}
+                        <PlusIcon size={15} />
+                        <span>{t('TemplateModal.InsertBtn')}</span>
                       </button>
                     </div>
                   </div>
@@ -267,13 +268,6 @@ export default function SectionTemplatePickerModal({
             </div>
           )}
         </div>
-
-        <div className="modal-footer">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>
-            {t('CreateEdit.Cancel')}
-          </button>
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

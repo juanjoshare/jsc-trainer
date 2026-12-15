@@ -16,6 +16,22 @@ import { getRoutineStats, calculateSubtreeDepth, calculateSectionDuration, forma
 import { findRoutinesUsingTemplate } from '../utils/templateLinking';
 import ShareRoutineModal from '../components/ShareRoutineModal';
 import ImportRoutineModal from '../components/ImportRoutineModal';
+import Modal from '../components/Modal';
+import {
+  PlayIcon,
+  ShareIcon,
+  EditIcon,
+  CopyIcon,
+  TrashIcon,
+  StarIcon,
+  UploadIcon,
+  DownloadIcon,
+  SaveIcon,
+  PlusIcon,
+  FolderIcon,
+  ListIcon,
+  LinkIcon
+} from '../components/Icons';
 import {
   buildAllRoutinesExportPackage,
   buildTemplatesExportPackage,
@@ -220,39 +236,52 @@ export default function ManageRoutines({ showToast }) {
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setImportOpen(true)}>
-            📥 {t('CreateEdit.Import')}
+            <UploadIcon size={15} />
+            <span>{t('CreateEdit.Import')}</span>
           </button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={handleExportAllRoutines} disabled={routines.length === 0}>
-            📤 {t('Export.AllRoutines') || 'Export All'}
+            <DownloadIcon size={15} />
+            <span>{t('Export.AllRoutines') || 'Export All'}</span>
           </button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={handleExportFullBackup}>
-            💾 {t('Export.FullBackup') || 'Backup'}
+            <SaveIcon size={15} />
+            <span>{t('Export.FullBackup') || 'Backup'}</span>
           </button>
           {activeTab === 'routines' ? (
-            <Link to="/create" className="btn btn-primary">{t('Manage.CreateNew')}</Link>
+            <Link to="/create" className="btn btn-primary">
+              <PlusIcon size={16} />
+              <span>{t('Manage.CreateNew')}</span>
+            </Link>
           ) : (
             <Link to="/templates/create" className="btn btn-primary">
-              {t('TemplateEditor.CreateTitle') || 'New Template'}
+              <PlusIcon size={16} />
+              <span>{t('TemplateEditor.CreateTitle') || 'New Template'}</span>
             </Link>
           )}
         </div>
       </div>
 
       {/* Tabs Header */}
-      <div className="manage-tabs-container">
+      <div className="manage-tabs-container" role="tablist">
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'routines'}
           className={`manage-tab-btn ${activeTab === 'routines' ? 'active' : ''}`}
           onClick={() => setTab('routines')}
         >
-          📋 {t('Manage.TabRoutines') || 'Routines'} ({routines.length})
+          <ListIcon size={16} />
+          <span>{t('Manage.TabRoutines') || 'Routines'} ({routines.length})</span>
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={activeTab === 'templates'}
           className={`manage-tab-btn ${activeTab === 'templates' ? 'active' : ''}`}
           onClick={() => setTab('templates')}
         >
-          📁 {t('Manage.TabTemplates') || 'Section Templates'} ({templates.length})
+          <FolderIcon size={16} />
+          <span>{t('Manage.TabTemplates') || 'Section Templates'} ({templates.length})</span>
         </button>
       </div>
 
@@ -265,15 +294,16 @@ export default function ManageRoutines({ showToast }) {
                 <input
                   className="form-input search-bar"
                   type="text"
-                  placeholder="🔍  Search routines…"
+                  aria-label={t('Hint.SearchRoutines') || 'Search routines'}
+                  placeholder={t('Hint.SearchRoutines') || 'Search routines…'}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {[
                     { id: 'all', label: t('Common.All') || 'All' },
-                    { id: 'favorites', label: `★ ${t('CreateEdit.Favorite') || 'Favorites'}` },
-                    { id: 'imported', label: `📥 ${t('Manage.Imported') || 'Imported'}` }
+                    { id: 'favorites', label: t('CreateEdit.Favorite') || 'Favorites' },
+                    { id: 'imported', label: t('Manage.Imported') || 'Imported' }
                   ].map((f) => (
                     <button
                       key={f.id}
@@ -287,10 +317,12 @@ export default function ManageRoutines({ showToast }) {
                 </div>
                 {selected.size > 0 && (
                   <button
+                    type="button"
                     className="btn btn-danger btn-sm"
                     onClick={() => setConfirmDelete({ type: 'routine', mode: 'bulk' })}
                   >
-                    🗑 Delete {selected.size} selected
+                    <TrashIcon size={15} />
+                    <span>{t('Common.DeleteSelectedCount', { count: selected.size }) || `Delete ${selected.size} selected`}</span>
                   </button>
                 )}
               </div>
@@ -317,6 +349,7 @@ export default function ManageRoutines({ showToast }) {
                       <div className="routine-row-check">
                         <input
                           type="checkbox"
+                          aria-label={`Select ${r.name}`}
                           checked={selected.has(r.id)}
                           onChange={() => toggleSelect(r.id)}
                         />
@@ -326,11 +359,13 @@ export default function ManageRoutines({ showToast }) {
                           <button
                             type="button"
                             className="icon-btn"
-                            style={{ padding: '2px 5px', fontSize: '0.95rem' }}
+                            style={{ minWidth: 34, minHeight: 34, padding: 4, color: r.isFavorite ? 'var(--warn)' : 'var(--text-3)' }}
                             onClick={() => handleToggleFavorite(r)}
+                            aria-pressed={Boolean(r.isFavorite)}
+                            aria-label={`${t('CreateEdit.Favorite') || 'Favorite'} ${r.name}`}
                             title={t('CreateEdit.Favorite') || 'Favorite'}
                           >
-                            {r.isFavorite ? '★' : '☆'}
+                            <StarIcon size={16} filled={Boolean(r.isFavorite)} />
                           </button>
                           <span>{r.name}</span>
                           {r.difficulty && (
@@ -339,32 +374,42 @@ export default function ManageRoutines({ showToast }) {
                         </div>
                         <div className="routine-row-meta">
                           {r.activity && <span style={{ color: 'var(--primary)', fontWeight: 500 }}>{r.activity}</span>}
-                          <span>⏱ {stats.formattedDuration}</span>
+                          <span>{stats.formattedDuration}</span>
                           {stats.sectionCount > 0 && (
-                            <span>📁 {stats.sectionCount} {t('Manage.SectionCount')}</span>
+                            <span>{stats.sectionCount} {t('Manage.SectionCount')}</span>
                           )}
                           <span>{stats.intervalCount} {t('Manage.IntervalCount')}</span>
                           {isScheduled ? (
                             <>
-                              <span>📅 {r.schedule.daysOfWeek.map((d) => DAY_LABELS[d]).join(', ')}</span>
-                              {nextOcc && <span>➡ {nextOcc}</span>}
+                              <span>{r.schedule.daysOfWeek.map((d) => t(`Common.Day_${d}`) || DAY_LABELS[d]).join(', ')}</span>
+                              {nextOcc && <span>→ {nextOcc}</span>}
                             </>
                           ) : (
-                            <span style={{ color: 'var(--text-3)' }}>No schedule</span>
+                            <span style={{ color: 'var(--text-3)' }}>{t('Common.NoSchedule') || 'No schedule'}</span>
                           )}
                         </div>
                       </div>
                       <div className="routine-row-actions">
-                        <button className="icon-btn" title={t('PlayToday.Start')} onClick={() => navigate(`/playback/${r.id}`)}>▶</button>
-                        <button className="icon-btn" title={t('Share.Title') || 'Share'} onClick={() => setShareTarget(r)}>🔗</button>
-                        <button className="icon-btn" title={t('Manage.Edit')} onClick={() => navigate(`/edit/${r.id}`)}>✏️</button>
-                        <button className="icon-btn" title={t('Manage.Duplicate')} onClick={() => handleDuplicateRoutine(r.id)}>📋</button>
+                        <button type="button" className="icon-btn" title={t('PlayToday.Start')} aria-label={`${t('PlayToday.Start')} ${r.name}`} onClick={() => navigate(`/playback/${r.id}`)}>
+                          <PlayIcon size={15} />
+                        </button>
+                        <button type="button" className="icon-btn" title={t('Share.Title') || 'Share'} aria-label={`${t('Share.Title') || 'Share'} ${r.name}`} onClick={() => setShareTarget(r)}>
+                          <ShareIcon size={15} />
+                        </button>
+                        <button type="button" className="icon-btn" title={t('Manage.Edit')} aria-label={`${t('Manage.Edit')} ${r.name}`} onClick={() => navigate(`/edit/${r.id}`)}>
+                          <EditIcon size={15} />
+                        </button>
+                        <button type="button" className="icon-btn" title={t('Manage.Duplicate')} aria-label={`${t('Manage.Duplicate')} ${r.name}`} onClick={() => handleDuplicateRoutine(r.id)}>
+                          <CopyIcon size={15} />
+                        </button>
                         <button
+                          type="button"
                           className="icon-btn danger"
                           title={t('Manage.Delete')}
+                          aria-label={`${t('Manage.Delete')} ${r.name}`}
                           onClick={() => setConfirmDelete({ type: 'routine', mode: 'single', id: r.id })}
                         >
-                          🗑
+                          <TrashIcon size={15} />
                         </button>
                       </div>
                     </div>
@@ -372,7 +417,9 @@ export default function ManageRoutines({ showToast }) {
                 })}
 
                 {filteredRoutines.length === 0 && search && (
-                  <p style={{ color: 'var(--text-3)', textAlign: 'center', padding: 40 }}>No routines match "{search}".</p>
+                  <p style={{ color: 'var(--text-3)', textAlign: 'center', padding: 40 }}>
+                    {t('Common.NoMatches', { query: search }) || `No routines match "${search}".`}
+                  </p>
                 )}
               </div>
             </>
@@ -511,25 +558,31 @@ export default function ManageRoutines({ showToast }) {
                       </div>
                       <div className="routine-row-actions">
                         <button
+                          type="button"
                           className="icon-btn"
                           title={t('Manage.Edit')}
+                          aria-label={`${t('Manage.Edit')} ${tpl.name}`}
                           onClick={() => navigate(`/templates/edit/${tpl.id}`)}
                         >
-                          ✏️
+                          <EditIcon size={15} />
                         </button>
                         <button
+                          type="button"
                           className="icon-btn"
                           title={t('Manage.Duplicate')}
+                          aria-label={`${t('Manage.Duplicate')} ${tpl.name}`}
                           onClick={() => handleDuplicateTemplate(tpl.id)}
                         >
-                          📋
+                          <CopyIcon size={15} />
                         </button>
                         <button
+                          type="button"
                           className="icon-btn danger"
                           title={t('Manage.Delete')}
+                          aria-label={`${t('Manage.Delete')} ${tpl.name}`}
                           onClick={() => setConfirmDelete({ type: 'template', mode: 'single', id: tpl.id })}
                         >
-                          🗑
+                          <TrashIcon size={15} />
                         </button>
                       </div>
                     </div>
@@ -538,7 +591,7 @@ export default function ManageRoutines({ showToast }) {
 
                 {filteredTemplates.length === 0 && search && (
                   <p style={{ color: 'var(--text-3)', textAlign: 'center', padding: 40 }}>
-                    No templates match "{search}".
+                    {t('Common.NoMatches', { query: search }) || `No templates match "${search}".`}
                   </p>
                 )}
               </div>
@@ -557,7 +610,13 @@ export default function ManageRoutines({ showToast }) {
         </>
       )}
 
-      {loading && <p style={{ color: 'var(--text-2)', textAlign: 'center', padding: 60 }}>Loading…</p>}
+      {loading && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          <div className="skeleton skeleton-row" />
+          <div className="skeleton skeleton-row" />
+          <div className="skeleton skeleton-row" />
+        </div>
+      )}
 
       {/* Delete confirmation modal */}
       {confirmDelete && (() => {
@@ -571,49 +630,47 @@ export default function ManageRoutines({ showToast }) {
         const linkedRoutines = Array.from(linkedMap.values());
 
         return (
-          <div className="modal-overlay" onClick={() => setConfirmDelete(null)}>
-            <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
-              <div className="modal-header">
-                <h3 className="modal-title">
-                  Delete {confirmDelete.type === 'routine' ? 'Routine' : 'Section Template'}
-                  {confirmDelete.mode === 'bulk' && selected.size > 1 ? 's' : ''}?
-                </h3>
-                <button type="button" className="modal-close" onClick={() => setConfirmDelete(null)}>✕</button>
-              </div>
-              <div className="modal-body">
-                <p className="confirm-text">
-                  {confirmDelete.mode === 'bulk'
-                    ? <>Are you sure you want to delete <strong>{selected.size}</strong> {confirmDelete.type === 'routine' ? 'routines' : 'templates'}? This cannot be undone.</>
-                    : <>Are you sure you want to delete this {confirmDelete.type === 'routine' ? 'routine' : 'section template'}? This cannot be undone.</>}
-                </p>
-                {confirmDelete.type === 'template' && linkedRoutines.length > 0 && (
-                  <div
-                    style={{
-                      marginTop: 12,
-                      padding: 10,
-                      borderRadius: 8,
-                      background: 'rgba(245, 158, 11, 0.12)',
-                      border: '1px solid rgba(245, 158, 11, 0.35)',
-                      fontSize: '0.84rem',
-                      color: 'var(--text-1)'
-                    }}
-                  >
-                    <div style={{ fontWeight: 600, marginBottom: 4 }}>
-                      ⚠️ {t('TemplateLink.DeleteLinkedWarning', { count: linkedRoutines.length }) ||
-                        `Linked to ${linkedRoutines.length} routine(s): they will be unlinked automatically while keeping their intervals.`}
-                    </div>
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-3)' }}>
-                      {linkedRoutines.map((r) => r.name).join(', ')}
-                    </div>
-                  </div>
-                )}
-              </div>
-              <div className="modal-footer">
+          <Modal
+            title={`${t('Manage.Delete')} ${confirmDelete.type === 'routine' ? t('Manage.TabRoutines') : t('Manage.TabTemplates')}`}
+            size="sm"
+            onClose={() => setConfirmDelete(null)}
+            closeLabel={t('Common.Close') || 'Close'}
+            footer={
+              <>
                 <button type="button" className="btn btn-ghost" onClick={() => setConfirmDelete(null)}>{t('CreateEdit.Cancel')}</button>
                 <button type="button" className="btn btn-danger" onClick={handleDeleteConfirmed}>{t('Manage.Delete')}</button>
-              </div>
+              </>
+            }
+          >
+            <div className="modal-body">
+              <p className="confirm-text">
+                {confirmDelete.mode === 'bulk'
+                  ? (t('Manage.ConfirmDeleteBulk', { count: selected.size }) || `Are you sure you want to delete ${selected.size} selected items? This cannot be undone.`)
+                  : (t('Manage.ConfirmDeleteSingle') || 'Are you sure you want to delete this item? This cannot be undone.')}
+              </p>
+              {confirmDelete.type === 'template' && linkedRoutines.length > 0 && (
+                <div
+                  style={{
+                    marginTop: 12,
+                    padding: 10,
+                    borderRadius: 8,
+                    background: 'var(--warn-dim)',
+                    border: '1px solid var(--warn)',
+                    fontSize: '0.84rem',
+                    color: 'var(--text)'
+                  }}
+                >
+                  <div style={{ fontWeight: 600, marginBottom: 4 }}>
+                    {t('TemplateLink.DeleteLinkedWarning', { count: linkedRoutines.length }) ||
+                      `Linked to ${linkedRoutines.length} routine(s): they will be unlinked automatically while keeping their intervals.`}
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-3)' }}>
+                    {linkedRoutines.map((r) => r.name).join(', ')}
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
+          </Modal>
         );
       })()}
       {shareTarget && (

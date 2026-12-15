@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { useConfig } from '../contexts/ConfigContext';
 import { calculateSectionDuration, formatDuration, calculateSubtreeDepth } from '../utils/routineCalculations';
+import Modal from './Modal';
+import { SaveIcon } from './Icons';
 
 export const TEMPLATE_CATEGORIES = [
   'general',
@@ -90,22 +92,15 @@ export default function SaveSectionTemplateModal({ section, onSave, onClose }) {
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal modal-md" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div>
-            <h3 className="modal-title">{t('TemplateModal.SaveTitle')}</h3>
-            <p className="modal-subtitle" style={{ fontSize: '0.85rem', color: 'var(--text-3)', marginTop: 2 }}>
-              {t('TemplateModal.SaveSubtitle')}
-            </p>
-          </div>
-          <button type="button" className="modal-close" onClick={onClose}>
-            ✕
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit}>
-          <div className="modal-body">
+    <Modal
+      title={t('TemplateModal.SaveTitle')}
+      subtitle={t('TemplateModal.SaveSubtitle')}
+      size="md"
+      onClose={onClose}
+      closeLabel={t('Common.Close') || 'Close'}
+    >
+      <form onSubmit={handleSubmit}>
+        <div className="modal-body">
             {/* Live Stats Preview */}
             <div className="template-preview-banner" style={{ flexWrap: 'wrap', gap: 8 }}>
               <span className="template-preview-badge">⏱ {formattedDuration}</span>
@@ -213,11 +208,11 @@ export default function SaveSectionTemplateModal({ section, onSave, onClose }) {
               {t('CreateEdit.Cancel')}
             </button>
             <button type="submit" className="btn btn-primary" disabled={saving}>
-              {saving ? t('CreateEdit.Saving') : `💾 ${t('TemplateModal.SaveBtn')}`}
+              <SaveIcon size={16} />
+              <span>{saving ? t('CreateEdit.Saving') : t('TemplateModal.SaveBtn')}</span>
             </button>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }

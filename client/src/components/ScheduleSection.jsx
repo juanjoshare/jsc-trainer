@@ -1,15 +1,8 @@
 import React, { useState } from 'react';
 import { useConfig } from '../contexts/ConfigContext';
+import { CalendarIcon, ChevronDownIcon, TrashIcon } from './Icons';
 
-const DAYS = [
-  { key: 'mon', label: 'Mon' },
-  { key: 'tue', label: 'Tue' },
-  { key: 'wed', label: 'Wed' },
-  { key: 'thu', label: 'Thu' },
-  { key: 'fri', label: 'Fri' },
-  { key: 'sat', label: 'Sat' },
-  { key: 'sun', label: 'Sun' }
-];
+const DAY_KEYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 export default function ScheduleSection({ schedule, onChange }) {
   const { t } = useConfig();
@@ -25,6 +18,8 @@ export default function ScheduleSection({ schedule, onChange }) {
   const timezone =
     schedule?.timezone ||
     (typeof Intl !== 'undefined' ? Intl.DateTimeFormat().resolvedOptions().timeZone : 'UTC');
+
+  const hasSchedule = Boolean(days.length || timeOfDay || startDate || endDate);
 
   const update = (patch) => {
     const next = {
@@ -51,51 +46,86 @@ export default function ScheduleSection({ schedule, onChange }) {
     update({ daysOfWeek: next });
   };
 
-  const handleToggle = () => {
-    if (expanded) {
-      onChange(null);
-      setExpanded(false);
-    } else {
-      setExpanded(true);
-    }
+  const handleClearSchedule = () => {
+    onChange(null);
+    setExpanded(false);
   };
 
   return (
-    <div className="schedule-section">
-      <div className="schedule-header" onClick={handleToggle}>
-        <h3>📅 {t('Schedule.OptionalTitle') || 'Schedule (Optional)'}</h3>
-        <span className="schedule-toggle">{expanded ? '— Hide' : '+ Show'}</span>
-      </div>
+    <div className="disclosure-box" style={{ marginBottom: 24 }}>
+      <button
+        type="button"
+        className="disclosure-trigger"
+        onClick={() => setExpanded((prev) => !prev)}
+        aria-expanded={expanded}
+      >
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <CalendarIcon size={18} style={{ color: 'var(--primary)' }} />
+          <span>{t('Schedule.OptionalTitle') || 'Schedule (Optional)'}</span>
+          {hasSchedule && !expanded && (
+            <span className="section-duration-badge" style={{ fontSize: '.74rem', padding: '2px 8px' }}>
+              {t('Schedule.ConfiguredSummary', { days: days.length }) || `${days.length} day(s) scheduled`}
+              {timeOfDay ? ` · ${timeOfDay}` : ''}
+            </span>
+          )}
+        </span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '.82rem', color: 'var(--text-3)' }}>
+          <span>{expanded ? (t('Schedule.Hide') || 'Hide') : (t('Schedule.Show') || 'Show')}</span>
+          <ChevronDownIcon
+            size={16}
+            style={{ transform: expanded ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform .2s ease' }}
+          />
+        </span>
+      </button>
 
       {expanded && (
-        <div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>
+        <div className="disclosure-body">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
             <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '.9rem', fontWeight: 600 }}>
               <input
                 type="checkbox"
                 checked={isActive}
                 onChange={(e) => update({ isActive: e.target.checked })}
+                style={{ accentColor: 'var(--primary)', width: 16, height: 16 }}
               />
               <span>{t('Schedule.IsActive') || 'Schedule active'}</span>
             </label>
-            <span style={{ fontSize: '.78rem', color: 'var(--text-3)' }}>
-              🌐 {timezone}
-            </span>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '.78rem', color: 'var(--text-3)' }}>
+                {timezone}
+              </span>
+              {hasSchedule && (
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-xs"
+                  style={{ color: 'var(--danger)', borderColor: 'var(--danger-dim)' }}
+                  onClick={handleClearSchedule}
+                >
+                  <TrashIcon size={13} />
+                  <span>{t('Schedule.Clear') || 'Clear schedule'}</span>
+                </button>
+              )}
+            </div>
           </div>
 
           <div className="form-group">
             <label className="form-label">{t('Schedule.DaysOfWeek') || 'Days of Week'}</label>
             <div className="day-picker">
-              {DAYS.map((d) => (
-                <button
-                  key={d.key}
-                  type="button"
-                  className={`day-chip${days.includes(d.key) ? ' selected' : ''}`}
-                  onClick={() => toggleDay(d.key)}
-                >
-                  {d.label}
-                </button>
-              ))}
+              {DAY_KEYS.map((key) => {
+                const selected = days.includes(key);
+                const label = t(`Common.Day_${key}`) || key.toUpperCase();
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={selected}
+                    className={`day-chip${selected ? ' selected' : ''}`}
+                    onClick={() => toggleDay(key)}
+                  >
+                    {label}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
@@ -138,8 +168,9 @@ export default function ScheduleSection({ schedule, onChange }) {
                 type="checkbox"
                 checked={reminderEnabled}
                 onChange={(e) => update({ reminderEnabled: e.target.checked })}
+                style={{ accentColor: 'var(--primary)', width: 16, height: 16 }}
               />
-              <span>🔔 {t('Schedule.EnableReminder') || 'Reminder notification'}</span>
+              <span>{t('Schedule.EnableReminder') || 'Reminder notification'}</span>
             </label>
             {reminderEnabled && (
               <select

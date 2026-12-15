@@ -6,6 +6,8 @@ import { useConfig } from '../contexts/ConfigContext';
 import { getRoutineStats, flattenRoutineItems } from '../utils/routineCalculations';
 import { resolveUniqueRoutineName } from '../utils/routineTransfer';
 import AdBanner from '../components/AdBanner';
+import Modal from '../components/Modal';
+import { PlayIcon, EyeIcon, CopyIcon, ClockIcon, FolderIcon } from '../components/Icons';
 
 export default function Library({ showToast }) {
   const { t, config } = useConfig();
@@ -151,8 +153,14 @@ export default function Library({ showToast }) {
                   {r.description}
                 </p>
                 <div className="play-card-meta">
-                  <span>⏱ {stats.formattedDuration}</span>
-                  {stats.sectionCount > 0 && <span>📁 {stats.sectionCount}</span>}
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <ClockIcon size={13} /> {stats.formattedDuration}
+                  </span>
+                  {stats.sectionCount > 0 && (
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <FolderIcon size={13} /> {stats.sectionCount}
+                    </span>
+                  )}
                   <span>{stats.intervalCount} {t('Manage.IntervalCount')}</span>
                 </div>
                 <div style={{ display: 'flex', gap: 8, marginTop: 'auto', paddingTop: 10, flexWrap: 'wrap' }}>
@@ -161,14 +169,16 @@ export default function Library({ showToast }) {
                     className="btn btn-glow btn-sm"
                     onClick={() => navigate(`/playback/lib:${r.id}`)}
                   >
-                    ▶ {t('PlayToday.Start')}
+                    <PlayIcon size={14} />
+                    <span>{t('PlayToday.Start')}</span>
                   </button>
                   <button
                     type="button"
                     className="btn btn-ghost btn-sm"
                     onClick={() => setPreviewRoutine(r)}
                   >
-                    👁 {t('Lib.Preview') || 'Details'}
+                    <EyeIcon size={14} />
+                    <span>{t('Lib.Preview') || 'Details'}</span>
                   </button>
                   <button
                     type="button"
@@ -176,7 +186,8 @@ export default function Library({ showToast }) {
                     disabled={cloningId === r.id}
                     onClick={() => handleCloneToMyRoutines(r)}
                   >
-                    {cloningId === r.id ? '...' : `📋 ${t('Lib.CloneCustomize') || 'Clone & Edit'}`}
+                    <CopyIcon size={14} />
+                    <span>{cloningId === r.id ? '...' : (t('Lib.CloneCustomize') || 'Clone & Edit')}</span>
                   </button>
                 </div>
               </div>
@@ -187,50 +198,49 @@ export default function Library({ showToast }) {
 
       {/* Preview Modal */}
       {previewRoutine && (
-        <div className="modal-overlay" onClick={() => setPreviewRoutine(null)}>
-          <div className="modal modal-md" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div>
-                <h3 className="modal-title">{previewRoutine.icon} {previewRoutine.name}</h3>
-                <p style={{ fontSize: '.82rem', color: 'var(--text-3)' }}>
-                  {previewRoutine.category.toUpperCase()} · {previewRoutine.difficulty} · {getRoutineStats(previewRoutine).formattedDuration}
-                </p>
-              </div>
-              <button type="button" className="modal-close" onClick={() => setPreviewRoutine(null)}>✕</button>
-            </div>
-            <div className="modal-body" style={{ maxHeight: '60vh', overflowY: 'auto' }}>
-              <p style={{ color: 'var(--text-2)', marginBottom: 10 }}>{previewRoutine.description}</p>
-              {previewRoutine.instructions && (
-                <div className="card" style={{ padding: 10, marginBottom: 14, fontSize: '.85rem' }}>
-                  <strong>💡 {t('Lib.Instructions') || 'Instructions'}:</strong> {previewRoutine.instructions}
-                </div>
-              )}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {flattenRoutineItems(previewRoutine).slice(0, 20).map((iv, idx) => (
-                  <div key={iv.id + idx} className="routine-row" style={{ padding: '8px 12px' }}>
-                    <span style={{ fontWeight: 600, fontSize: '.85rem' }}>
-                      {idx + 1}. {iv.description || iv.type}
-                    </span>
-                    <span style={{ fontSize: '.82rem', color: 'var(--primary)', fontWeight: 700 }}>
-                      {iv.unit === 'minutes' ? `${iv.duration}m` : `${iv.duration}s`}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="modal-footer">
+        <Modal
+          title={`${previewRoutine.icon} ${previewRoutine.name}`}
+          subtitle={`${previewRoutine.category.toUpperCase()} · ${previewRoutine.difficulty} · ${getRoutineStats(previewRoutine).formattedDuration}`}
+          size="md"
+          onClose={() => setPreviewRoutine(null)}
+          closeLabel={t('Common.Close') || 'Close'}
+          footer={
+            <>
               <button type="button" className="btn btn-ghost" onClick={() => setPreviewRoutine(null)}>
                 {t('CreateEdit.Cancel')}
               </button>
               <button type="button" className="btn btn-primary" onClick={() => handleCloneToMyRoutines(previewRoutine)}>
-                📋 {t('Lib.CloneCustomize') || 'Clone & Edit'}
+                <CopyIcon size={15} />
+                <span>{t('Lib.CloneCustomize') || 'Clone & Edit'}</span>
               </button>
               <button type="button" className="btn btn-glow" onClick={() => navigate(`/playback/lib:${previewRoutine.id}`)}>
-                ▶ {t('PlayToday.Start')}
+                <PlayIcon size={15} />
+                <span>{t('PlayToday.Start')}</span>
               </button>
+            </>
+          }
+        >
+          <div className="modal-body" style={{ maxHeight: '60vh', overflowY: 'auto' }}>
+            <p style={{ color: 'var(--text-2)', marginBottom: 10 }}>{previewRoutine.description}</p>
+            {previewRoutine.instructions && (
+              <div className="card" style={{ padding: 10, marginBottom: 14, fontSize: '.85rem' }}>
+                <strong>{t('Lib.Instructions') || 'Instructions'}:</strong> {previewRoutine.instructions}
+              </div>
+            )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {flattenRoutineItems(previewRoutine).slice(0, 20).map((iv, idx) => (
+                <div key={iv.id + idx} className="routine-row" style={{ padding: '8px 12px' }}>
+                  <span style={{ fontWeight: 600, fontSize: '.85rem' }}>
+                    {idx + 1}. {iv.description || iv.type}
+                  </span>
+                  <span style={{ fontSize: '.82rem', color: 'var(--primary)', fontWeight: 700 }}>
+                    {iv.unit === 'minutes' ? `${iv.duration}m` : `${iv.duration}s`}
+                  </span>
+                </div>
+              ))}
             </div>
           </div>
-        </div>
+        </Modal>
       )}
       <AdBanner placement="library" />
     </div>

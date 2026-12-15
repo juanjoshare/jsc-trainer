@@ -3,6 +3,8 @@ import { useConfig } from '../contexts/ConfigContext';
 import { createRoutine, saveSectionAsTemplate, createSession, updateConfig } from '../api';
 import { getRoutineStats } from '../utils/routineCalculations';
 import { parseImportPayload, resolveUniqueRoutineName } from '../utils/routineTransfer';
+import Modal from './Modal';
+import { UploadIcon } from './Icons';
 
 export default function ImportRoutineModal({ existingRoutines = [], onImported, onClose, showToast }) {
   const { t } = useConfig();
@@ -96,85 +98,84 @@ export default function ImportRoutineModal({ existingRoutines = [], onImported, 
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal modal-md" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div>
-            <h3 className="modal-title">📥 {t('Import.Title') || 'Import Routines or Backup'}</h3>
-            <p style={{ fontSize: '.84rem', color: 'var(--text-3)', marginTop: 2 }}>
-              {t('Import.Subtitle') || 'Supports v1/v2 JSON, CSV routines, templates, and full backups'}
-            </p>
-          </div>
-          <button type="button" className="modal-close" onClick={onClose}>✕</button>
-        </div>
-
-        <div className="modal-body">
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".json,.csv,application/json,text/csv"
-            style={{ display: 'none' }}
-            onChange={handleFileChange}
-          />
-          <button
-            type="button"
-            className="btn btn-ghost"
-            style={{ width: '100%', borderStyle: 'dashed', padding: '18px', justifyContent: 'center' }}
-            onClick={() => fileRef.current?.click()}
-          >
-            📂 {t('Import.SelectFile') || 'Choose JSON or CSV File'}
-          </button>
-
-          {error && <p className="form-error" style={{ marginTop: 12 }}>{error}</p>}
-
-          {parsed && (
-            <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <div className="template-preview-banner" style={{ justifyContent: 'space-between' }}>
-                <span>Schema v{parsed.detectedVersion} · {parsed.kind}</span>
-                <span>
-                  {parsed.routines.length} {t('Manage.TabRoutines') || 'Routines'}
-                  {parsed.sectionTemplates.length > 0 ? ` · ${parsed.sectionTemplates.length} templates` : ''}
-                  {parsed.sessions.length > 0 ? ` · ${parsed.sessions.length} sessions` : ''}
-                </span>
-              </div>
-
-              {parsed.routines.map((r, idx) => {
-                const stats = getRoutineStats(r);
-                const isDup = existingRoutines.some((ex) => ex.name.toLowerCase() === r.name.toLowerCase());
-                return (
-                  <div key={idx} className="card" style={{ padding: 12 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                      <span style={{ fontSize: '.82rem', color: 'var(--text-2)' }}>
-                        ⏱ {stats.formattedDuration} · {stats.intervalCount} {t('Manage.IntervalCount')}
-                      </span>
-                      {isDup && (
-                        <span style={{ fontSize: '.75rem', color: '#f59e0b', fontWeight: 600 }}>
-                          ⚠️ {t('Import.DuplicateDetected') || 'Duplicate name — auto-renamed'}
-                        </span>
-                      )}
-                    </div>
-                    <label className="form-label" style={{ fontSize: '.78rem' }}>{t('Import.RenameLabel') || 'Routine Name'}</label>
-                    <input
-                      type="text"
-                      className="form-input"
-                      value={customNames[idx] || ''}
-                      onChange={(e) => setCustomNames((prev) => ({ ...prev, [idx]: e.target.value }))}
-                    />
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="modal-footer">
+    <Modal
+      title={t('Import.Title') || 'Import Routines or Backup'}
+      subtitle={t('Import.Subtitle') || 'Supports v1/v2 JSON, CSV routines, templates, and full backups'}
+      size="md"
+      onClose={onClose}
+      closeLabel={t('Common.Close') || 'Close'}
+      footer={
+        <>
           <button type="button" className="btn btn-ghost" onClick={onClose}>{t('CreateEdit.Cancel')}</button>
           <button type="button" className="btn btn-primary" disabled={!parsed || importing} onClick={handleConfirmImport}>
             {importing ? t('CreateEdit.Saving') : (t('Import.ConfirmBtn') || 'Import Safely')}
           </button>
-        </div>
+        </>
+      }
+    >
+      <div className="modal-body">
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".json,.csv,application/json,text/csv"
+          style={{ display: 'none' }}
+          onChange={handleFileChange}
+        />
+        <button
+          type="button"
+          className="btn btn-ghost"
+          style={{ width: '100%', borderStyle: 'dashed', padding: '18px', justifyContent: 'center' }}
+          onClick={() => fileRef.current?.click()}
+        >
+          <UploadIcon size={18} />
+          <span>{t('Import.SelectFile') || 'Choose JSON or CSV File'}</span>
+        </button>
+
+        {error && <p className="form-error" role="alert" style={{ marginTop: 12 }}>{error}</p>}
+
+        {parsed && (
+          <div style={{ marginTop: 16, display: 'flex', flexDirection: 'column', gap: 12 }}>
+            <div className="template-preview-banner" style={{ justifyContent: 'space-between' }}>
+              <span>Schema v{parsed.detectedVersion} · {parsed.kind}</span>
+              <span>
+                {parsed.routines.length} {t('Manage.TabRoutines') || 'Routines'}
+                {parsed.sectionTemplates.length > 0 ? ` · ${parsed.sectionTemplates.length} templates` : ''}
+                {parsed.sessions.length > 0 ? ` · ${parsed.sessions.length} sessions` : ''}
+              </span>
+            </div>
+
+            {parsed.routines.map((r, idx) => {
+              const stats = getRoutineStats(r);
+              const isDup = existingRoutines.some((ex) => ex.name.toLowerCase() === r.name.toLowerCase());
+              return (
+                <div key={idx} className="card" style={{ padding: 12 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                    <span style={{ fontSize: '.82rem', color: 'var(--text-2)' }}>
+                      {stats.formattedDuration} · {stats.intervalCount} {t('Manage.IntervalCount')}
+                    </span>
+                    {isDup && (
+                      <span style={{ fontSize: '.75rem', color: 'var(--warn)', fontWeight: 600 }}>
+                        {t('Import.DuplicateDetected') || 'Duplicate name — auto-renamed'}
+                      </span>
+                    )}
+                  </div>
+                  <label className="form-label" htmlFor={`import-name-${idx}`} style={{ fontSize: '.78rem' }}>
+                    {t('Import.RenameLabel') || 'Routine Name'}
+                  </label>
+                  <input
+                    id={`import-name-${idx}`}
+                    type="text"
+                    className="form-input"
+                    value={customNames[idx] || ''}
+                    onChange={(e) => setCustomNames((prev) => ({ ...prev, [idx]: e.target.value }))}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
-    </div>
+    </Modal>
   );
 }
 

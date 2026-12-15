@@ -17,6 +17,8 @@ import EditorStickyBar from '../components/EditorStickyBar';
 import { TEMPLATE_CATEGORIES } from '../components/SaveSectionTemplateModal';
 import { getRoutineStats, normalizeItems, calculateSubtreeDepth } from '../utils/routineCalculations';
 import { cloneIntervalToolsFreshIds, normalizeIntervalTools } from '../utils/intervalTools';
+import Modal from '../components/Modal';
+import { CheckIcon } from '../components/Icons';
 
 const createId = () =>
   typeof crypto !== 'undefined' && crypto.randomUUID
@@ -728,26 +730,13 @@ export default function CreateEditTemplate({ showToast }) {
 
       {/* Propagate Template Changes Confirmation Modal */}
       {propagateModal && (
-        <div className="modal-overlay" onClick={() => setPropagateModal(null)}>
-          <div className="modal modal-md" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-title">🔗 {t('TemplateLink.PropagateTitle') || 'Propagate Template Changes?'}</h3>
-              <button type="button" className="modal-close" onClick={() => setPropagateModal(null)}>✕</button>
-            </div>
-            <div className="modal-body">
-              <p className="confirm-text" style={{ marginBottom: 12 }}>
-                {t('TemplateLink.PropagateBody', { count: propagateModal.linkedRoutines.length }) ||
-                  `This template is linked to ${propagateModal.linkedRoutines.length} routine(s). Saving will update the linked block inside all of them:`}
-              </p>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 180, overflowY: 'auto' }}>
-                {propagateModal.linkedRoutines.map((r) => (
-                  <div key={r.id} className="routine-row" style={{ padding: '6px 12px', fontSize: '.88rem' }}>
-                    <span>📋 {r.name}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-            <div className="modal-footer">
+        <Modal
+          title={t('TemplateLink.PropagateTitle') || 'Propagate Template Changes?'}
+          size="md"
+          onClose={() => setPropagateModal(null)}
+          closeLabel={t('Common.Close') || 'Close'}
+          footer={
+            <>
               <button type="button" className="btn btn-ghost" onClick={() => setPropagateModal(null)}>
                 {t('CreateEdit.Cancel')}
               </button>
@@ -764,11 +753,26 @@ export default function CreateEditTemplate({ showToast }) {
                   });
                 }}
               >
-                ✓ {t('TemplateLink.PropagateConfirm') || 'Propagate & Save'}
+                <CheckIcon size={16} />
+                <span>{t('TemplateLink.PropagateConfirm') || 'Propagate & Save'}</span>
               </button>
+            </>
+          }
+        >
+          <div className="modal-body">
+            <p className="confirm-text" style={{ marginBottom: 12 }}>
+              {t('TemplateLink.PropagateBody', { count: propagateModal.linkedRoutines.length }) ||
+                `This template is linked to ${propagateModal.linkedRoutines.length} routine(s). Saving will update the linked block inside all of them:`}
+            </p>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 180, overflowY: 'auto' }}>
+              {propagateModal.linkedRoutines.map((r) => (
+                <div key={r.id} className="routine-row" style={{ padding: '6px 12px', fontSize: '.88rem' }}>
+                  <span>{r.name}</span>
+                </div>
+              ))}
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

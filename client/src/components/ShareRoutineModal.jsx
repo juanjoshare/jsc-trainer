@@ -3,6 +3,8 @@ import { getAuthToken } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
 import { generateQrSvgString } from '../utils/qrCodeSvg';
 import { buildRoutineExportPackage, downloadTextFile } from '../utils/routineTransfer';
+import Modal from './Modal';
+import { DownloadIcon, ImageIcon, CheckIcon, CopyIcon } from './Icons';
 
 function encodeOfflineShare(routine) {
   const compact = {
@@ -123,58 +125,23 @@ export default function ShareRoutineModal({ routine, onClose, showToast }) {
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal modal-md" onClick={(e) => e.stopPropagation()}>
-        <div className="modal-header">
-          <div>
-            <h3 className="modal-title">🔗 {t('Share.Title') || 'Share Routine'}</h3>
-            <p style={{ fontSize: '0.84rem', color: 'var(--text-3)', marginTop: 2 }}>{routine.name}</p>
-          </div>
-          <button type="button" className="modal-close" onClick={onClose}>✕</button>
-        </div>
-
-        <div className="modal-body" style={{ textAlign: 'center' }}>
-          <div className="form-group" style={{ textAlign: 'left' }}>
-            <label className="form-label">{t('Share.LinkLabel') || 'Share Link'}</label>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <input
-                type="text"
-                readOnly
-                className="form-input"
-                value={creatingLink ? (t('Share.Generating') || 'Generating link...') : shareUrl}
-                onClick={(e) => e.target.select()}
-              />
-              <button type="button" className="btn btn-primary btn-sm" onClick={handleCopy} disabled={!shareUrl}>
-                {copied ? '✓' : (t('Share.Copy') || 'Copy')}
-              </button>
-            </div>
-          </div>
-
-          {qrSvg ? (
-            <div style={{ margin: '18px auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-              <div
-                style={{ background: '#ffffff', padding: 12, borderRadius: 12, display: 'inline-block', border: '1px solid var(--border)' }}
-                dangerouslySetInnerHTML={{ __html: qrSvg }}
-              />
-              <span style={{ fontSize: '.78rem', color: 'var(--text-3)' }}>
-                {t('Share.QrHint') || 'Scan this QR code to open and import this routine'}
-              </span>
-            </div>
-          ) : (
-            <p style={{ fontSize: '.82rem', color: 'var(--text-3)', margin: '14px 0' }}>
-              {t('Share.QrTooLong') || 'Use JSON export or short online link for large routines with embedded images.'}
-            </p>
-          )}
-        </div>
-
-        <div className="modal-footer" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+    <Modal
+      title={t('Share.Title') || 'Share Routine'}
+      subtitle={routine.name}
+      size="md"
+      onClose={onClose}
+      closeLabel={t('Common.Close') || 'Close'}
+      footer={
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', gap: 8 }}>
             <button type="button" className="btn btn-ghost btn-sm" onClick={handleDownloadJson}>
-              📤 JSON
+              <DownloadIcon size={15} />
+              <span>JSON</span>
             </button>
             {qrSvg && (
               <button type="button" className="btn btn-ghost btn-sm" onClick={handleDownloadQr}>
-                🖼 {t('Share.SaveQr') || 'Save QR'}
+                <ImageIcon size={15} />
+                <span>{t('Share.SaveQr') || 'Save QR'}</span>
               </button>
             )}
           </div>
@@ -182,8 +149,44 @@ export default function ShareRoutineModal({ routine, onClose, showToast }) {
             {t('Common.Done') || 'Done'}
           </button>
         </div>
+      }
+    >
+      <div className="modal-body" style={{ textAlign: 'center' }}>
+        <div className="form-group" style={{ textAlign: 'left' }}>
+          <label className="form-label" htmlFor="share-link-input">{t('Share.LinkLabel') || 'Share Link'}</label>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <input
+              id="share-link-input"
+              type="text"
+              readOnly
+              className="form-input"
+              value={creatingLink ? (t('Share.Generating') || 'Generating link...') : shareUrl}
+              onClick={(e) => e.target.select()}
+            />
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleCopy} disabled={!shareUrl}>
+              {copied ? <CheckIcon size={15} /> : <CopyIcon size={15} />}
+              <span>{copied ? (t('Common.Done') || 'Copied') : (t('Share.Copy') || 'Copy')}</span>
+            </button>
+          </div>
+        </div>
+
+        {qrSvg ? (
+          <div style={{ margin: '18px auto', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+            <div
+              style={{ background: '#ffffff', padding: 12, borderRadius: 12, display: 'inline-block', border: '1px solid var(--border)' }}
+              dangerouslySetInnerHTML={{ __html: qrSvg }}
+            />
+            <span style={{ fontSize: '.78rem', color: 'var(--text-3)' }}>
+              {t('Share.QrHint') || 'Scan this QR code to open and import this routine'}
+            </span>
+          </div>
+        ) : (
+          <p style={{ fontSize: '.82rem', color: 'var(--text-3)', margin: '14px 0' }}>
+            {t('Share.QrTooLong') || 'Use JSON export or short online link for large routines with embedded images.'}
+          </p>
+        )}
       </div>
-    </div>
+    </Modal>
   );
 }
 

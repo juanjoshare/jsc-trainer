@@ -32,6 +32,20 @@ import {
 import { cloneIntervalToolsFreshIds, normalizeIntervalTools } from '../utils/intervalTools';
 import { exportRoutineToCSV, parseRoutineFromCSV } from '../utils/csvRoutineHelper';
 import { compressImageFile } from '../utils/imageCompressor';
+import Modal from '../components/Modal';
+import {
+  ChevronDownIcon,
+  DownloadIcon,
+  UploadIcon,
+  FolderIcon,
+  LayersIcon,
+  PlusIcon,
+  StarIcon,
+  ImageIcon,
+  SlidersIcon,
+  CloseIcon,
+  CheckIcon
+} from '../components/Icons';
 
 const createId = () =>
   typeof crypto !== 'undefined' && crypto.randomUUID
@@ -93,6 +107,10 @@ export default function CreateEditRoutine({ showToast }) {
   const [pickerTargetDepth, setPickerTargetDepth] = useState(0); // 0 = root, 1 = inside L1, 2 = inside L2
   const [unlinkModal, setUnlinkModal] = useState(null);
   const [linkDecisionModal, setLinkDecisionModal] = useState(null);
+  const [showOptionalDetails, setShowOptionalDetails] = useState(false);
+  const [isDirty, setIsDirty] = useState(false);
+  const [showDiscardModal, setShowDiscardModal] = useState(false);
+  const nameInputRef = useRef(null);
 
   const templatesById = useMemo(() => {
     const map = {};
@@ -164,6 +182,7 @@ export default function CreateEditRoutine({ showToast }) {
         itemsRef.current = loadedItems;
         setItems(loadedItems);
         setSchedule(r.schedule);
+        setIsDirty(false);
       })
       .catch(() => {
         showToast('Failed to load routine.', 'error');
@@ -194,6 +213,16 @@ export default function CreateEditRoutine({ showToast }) {
     },
     [id, nameTimer, t]
   );
+
+  useEffect(() => {
+    if (!isDirty) return undefined;
+    const onBeforeUnload = (e) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
 
   // ── Calculation Stats ─────────────────────────────
   const stats = getRoutineStats(items);
@@ -277,6 +306,7 @@ export default function CreateEditRoutine({ showToast }) {
   };
 
   const handleDeleteIntervals = (indices, path = null) => {
+    const prevSnapshot = JSON.parse(JSON.stringify(itemsRef.current || []));
     const nextItems = mutateTree((tree) => {
       if (path == null || path.length === 0) {
         // Standalone at root
@@ -289,6 +319,17 @@ export default function CreateEditRoutine({ showToast }) {
           const filtered = container.filter((_, i) => !indices.includes(i));
           container.length = 0;
           container.push(...filtered);
+        }
+      }
+    });
+    setIsDirty(true);
+    showToast(t('CreateEdit.IntervalDeletedUndo') || 'Interval deleted.', 'info', {
+      actionLabel: t('Common.Undo') || 'Undo',
+      onAction: () => {
+        itemsRef.current = prevSnapshot;
+        setItems(prevSnapshot);
+        if (isEdit) {
+          persistRoutineNow(prevSnapshot, { stayOnPage: true, allowLinkModal: false, silent: true });
         }
       }
     });
@@ -391,7 +432,9 @@ export default function CreateEditRoutine({ showToast }) {
     }
   };
 
-  const handleDeleteSection = (path) => {
+  const handleDeleteSection = (path, sectionObj) => {
+    const prevSnapshot = JSON.parse(JSON.stringify(itemsRef.current || []));
+    const secName = sectionObj?.name || t('Playback.Section') || 'Section';
     const nextItems = mutateTree((tree) => {
       if (!path || path.length === 0) return;
       let current = tree;
@@ -402,6 +445,21 @@ export default function CreateEditRoutine({ showToast }) {
       const targetIdx = path[path.length - 1];
       current.splice(targetIdx, 1);
     });
+    setIsDirty(true);
+    showToast(
+      t('CreateEdit.SectionDeletedUndo', { name: secName }) || `Section "${secName}" deleted.`,
+      'info',
+      {
+        actionLabel: t('Common.Undo') || 'Undo',
+        onAction: () => {
+          itemsRef.current = prevSnapshot;
+          setItems(prevSnapshot);
+          if (isEdit) {
+            persistRoutineNow(prevSnapshot, { stayOnPage: true, allowLinkModal: false, silent: true });
+          }
+        }
+      }
+    );
     if (isEdit) {
       persistRoutineNow(nextItems, { stayOnPage: true, allowLinkModal: false, silent: true });
     }
@@ -689,6 +747,7 @@ export default function CreateEditRoutine({ showToast }) {
 
       itemsRef.current = workingItems;
       setItems(workingItems);
+      setIsDirty(false);
 
       if (decisions.length > 0) {
         const [updatedTpls, updatedRoutines] = await Promise.all([getSectionTemplates(), getRoutines()]);
@@ -713,10 +772,20 @@ export default function CreateEditRoutine({ showToast }) {
     { stayOnPage = true, allowLinkModal = true, silent = false } = {}
   ) => {
     if (!name.trim()) {
-      if (!stayOnPage) setNameError(t('Toast.ErrorNameRequired'));
+      if (!stayOnPage) {
+        setNameError(t('Toast.ErrorNameRequired'));
+        nameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        nameInputRef.current?.focus();
+      }
       return;
     }
-    if (nameError) return;
+    if (nameError) {
+      if (!stayOnPage) {
+        nameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        nameInputRef.current?.focus();
+      }
+      return;
+    }
     const tags = tagsText
       .split(',')
       .map((s) => s.trim())
@@ -788,15 +857,33 @@ export default function CreateEditRoutine({ showToast }) {
     });
   };
 
+  const handleCancelClick = () => {
+    if (isDirty) {
+      setShowDiscardModal(true);
+      return;
+    }
+    navigate(isEdit ? '/manage' : '/');
+  };
+
   if (loading) {
     return (
       <div className="page-container">
-        <p style={{ color: 'var(--text-2)', textAlign: 'center', padding: 60 }}>
-          {t('CreateEdit.Loading')}
-        </p>
+        <div className="skeleton skeleton-card" style={{ height: 76, marginBottom: 18 }} />
+        <div className="skeleton skeleton-row" style={{ marginBottom: 12 }} />
+        <div className="skeleton skeleton-row" style={{ marginBottom: 12 }} />
+        <div className="skeleton skeleton-row" />
       </div>
     );
   }
+
+  const optionalCount = [
+    description.trim(),
+    tagsText.trim(),
+    coverImage,
+    isFavorite,
+    difficulty !== 'intermediate',
+    visibility !== 'private'
+  ].filter(Boolean).length;
 
   return (
     <div className="page-container editor-page-with-sticky">
@@ -817,17 +904,19 @@ export default function CreateEditRoutine({ showToast }) {
             type="button"
             className="btn btn-ghost btn-sm"
             onClick={() => fileInputRef.current?.click()}
-            title="Import routine from JSON or CSV file"
+            title={t('Hint.ImportRoutine') || 'Import routine from JSON or CSV file'}
           >
-            📥 {t('CreateEdit.Import')}
+            <UploadIcon size={15} />
+            <span>{t('CreateEdit.Import')}</span>
           </button>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
             onClick={handleExportJSON}
-            title="Export routine as JSON"
+            title={t('Hint.ExportRoutine') || 'Export routine as JSON'}
           >
-            📤 JSON
+            <DownloadIcon size={15} />
+            <span>JSON</span>
           </button>
           <button
             type="button"
@@ -835,31 +924,36 @@ export default function CreateEditRoutine({ showToast }) {
             onClick={handleExportCSV}
             title="Export routine as CSV"
           >
-            📊 CSV
+            <DownloadIcon size={15} />
+            <span>CSV</span>
           </button>
         </div>
       </div>
 
-      <div className="form-group">
-        <label className="form-label" htmlFor="routine-name">
-          {t('CreateEdit.RoutineName')}
-        </label>
-        <input
-          id="routine-name"
-          className={`form-input${nameError ? ' error' : ''}`}
-          type="text"
-          value={name}
-          maxLength={80}
-          placeholder={t('CreateEdit.RoutineNamePlaceholder')}
-          onChange={(e) => {
-            setName(e.target.value);
-            validateName(e.target.value);
-          }}
-        />
-        {nameError && <span className="form-error">{nameError}</span>}
-      </div>
+      {/* Primary Identity Row: Name + Activity */}
+      <div className="form-row" style={{ gridTemplateColumns: 'minmax(0, 1.5fr) minmax(0, 1fr)' }}>
+        <div className="form-group">
+          <label className="form-label" htmlFor="routine-name">
+            {t('CreateEdit.RoutineName')} *
+          </label>
+          <input
+            ref={nameInputRef}
+            id="routine-name"
+            className={`form-input${nameError ? ' error' : ''}`}
+            type="text"
+            value={name}
+            maxLength={80}
+            aria-invalid={Boolean(nameError)}
+            placeholder={t('CreateEdit.RoutineNamePlaceholder')}
+            onChange={(e) => {
+              setName(e.target.value);
+              setIsDirty(true);
+              validateName(e.target.value);
+            }}
+          />
+          {nameError && <span className="form-error" role="alert">{nameError}</span>}
+        </div>
 
-      <div className="form-row-3">
         <div className="form-group">
           <label className="form-label" htmlFor="routine-activity">
             {t('CreateEdit.Activity')}
@@ -868,7 +962,7 @@ export default function CreateEditRoutine({ showToast }) {
             id="routine-activity"
             className="form-select"
             value={activity}
-            onChange={(e) => setActivity(e.target.value)}
+            onChange={(e) => { setActivity(e.target.value); setIsDirty(true); }}
           >
             <option value="">{t('CreateEdit.ActivityPlaceholder')}</option>
             {config.activities.map((act) => (
@@ -878,118 +972,159 @@ export default function CreateEditRoutine({ showToast }) {
             ))}
           </select>
         </div>
-
-        <div className="form-group">
-          <label className="form-label" htmlFor="routine-difficulty">
-            {t('CreateEdit.Difficulty') || 'Difficulty'}
-          </label>
-          <select
-            id="routine-difficulty"
-            className="form-select"
-            value={difficulty}
-            onChange={(e) => setDifficulty(e.target.value)}
-          >
-            <option value="beginner">{t('Difficulty.Beginner') || 'Beginner'}</option>
-            <option value="intermediate">{t('Difficulty.Intermediate') || 'Intermediate'}</option>
-            <option value="advanced">{t('Difficulty.Advanced') || 'Advanced'}</option>
-          </select>
-        </div>
-
-        <div className="form-group">
-          <label className="form-label" htmlFor="routine-visibility">
-            {t('CreateEdit.Visibility') || 'Visibility'}
-          </label>
-          <select
-            id="routine-visibility"
-            className="form-select"
-            value={visibility}
-            onChange={(e) => setVisibility(e.target.value)}
-          >
-            <option value="private">{t('Visibility.Private') || 'Private'}</option>
-            <option value="shared">{t('Visibility.Shared') || 'Shared'}</option>
-          </select>
-        </div>
       </div>
 
-      <div className="form-row">
-        <div className="form-group">
-          <label className="form-label" htmlFor="routine-tags">
-            {t('CreateEdit.Tags') || 'Tags (comma separated)'}
-          </label>
-          <input
-            id="routine-tags"
-            className="form-input"
-            type="text"
-            value={tagsText}
-            onChange={(e) => setTagsText(e.target.value)}
-            placeholder={t('CreateEdit.TagsPlaceholder') || 'HIIT, Full Body, No Equipment'}
+      {/* Progressive Disclosure: Optional Routine Metadata */}
+      <div className="disclosure-box">
+        <button
+          type="button"
+          className="disclosure-trigger"
+          onClick={() => setShowOptionalDetails((o) => !o)}
+          aria-expanded={showOptionalDetails}
+        >
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <SlidersIcon size={16} style={{ color: 'var(--primary)' }} />
+            <span>{t('CreateEdit.OptionalDetails') || 'Optional details (difficulty, tags, cover, notes)'}</span>
+            {optionalCount > 0 && !showOptionalDetails && (
+              <span className="section-duration-badge" style={{ fontSize: '.72rem', padding: '2px 8px' }}>
+                {optionalCount}
+              </span>
+            )}
+          </span>
+          <ChevronDownIcon
+            size={16}
+            style={{ transform: showOptionalDetails ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform .2s ease' }}
           />
-        </div>
+        </button>
 
-        <div className="form-group" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className={`btn btn-sm ${isFavorite ? 'btn-primary' : 'btn-ghost'}`}
-              onClick={() => setIsFavorite((f) => !f)}
-            >
-              {isFavorite ? '★ ' : '☆ '}{t('CreateEdit.Favorite') || 'Favorite'}
-            </button>
+        {showOptionalDetails && (
+          <div className="disclosure-body">
+            <div className="form-row">
+              <div className="form-group">
+                <label className="form-label" htmlFor="routine-difficulty">
+                  {t('CreateEdit.Difficulty') || 'Difficulty'}
+                </label>
+                <select
+                  id="routine-difficulty"
+                  className="form-select"
+                  value={difficulty}
+                  onChange={(e) => { setDifficulty(e.target.value); setIsDirty(true); }}
+                >
+                  <option value="beginner">{t('Difficulty.Beginner') || 'Beginner'}</option>
+                  <option value="intermediate">{t('Difficulty.Intermediate') || 'Intermediate'}</option>
+                  <option value="advanced">{t('Difficulty.Advanced') || 'Advanced'}</option>
+                </select>
+              </div>
 
-            <input
-              ref={coverInputRef}
-              type="file"
-              accept="image/*"
-              style={{ display: 'none' }}
-              onChange={handleCoverUpload}
-            />
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm"
-              onClick={() => coverInputRef.current?.click()}
-            >
-              🖼 {coverImage ? (t('CreateEdit.ChangeCover') || 'Change Cover') : (t('CreateEdit.AddCover') || 'Cover Image')}
-            </button>
+              <div className="form-group">
+                <label className="form-label" htmlFor="routine-visibility">
+                  {t('CreateEdit.Visibility') || 'Visibility'}
+                </label>
+                <select
+                  id="routine-visibility"
+                  className="form-select"
+                  value={visibility}
+                  onChange={(e) => { setVisibility(e.target.value); setIsDirty(true); }}
+                >
+                  <option value="private">{t('Visibility.Private') || 'Private'}</option>
+                  <option value="shared">{t('Visibility.Shared') || 'Shared'}</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="form-row">
+              <div className="form-group">
+                <label className="form-label" htmlFor="routine-tags">
+                  {t('CreateEdit.Tags') || 'Tags (comma separated)'}
+                </label>
+                <input
+                  id="routine-tags"
+                  className="form-input"
+                  type="text"
+                  value={tagsText}
+                  onChange={(e) => { setTagsText(e.target.value); setIsDirty(true); }}
+                  placeholder={t('CreateEdit.TagsPlaceholder') || 'HIIT, Full Body, No Equipment'}
+                />
+              </div>
+
+              <div className="form-group" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'flex-end' }}>
+                <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className={`btn btn-sm ${isFavorite ? 'btn-primary' : 'btn-ghost'}`}
+                    aria-pressed={isFavorite}
+                    onClick={() => { setIsFavorite((f) => !f); setIsDirty(true); }}
+                  >
+                    <StarIcon size={15} filled={isFavorite} />
+                    <span>{t('CreateEdit.Favorite') || 'Favorite'}</span>
+                  </button>
+
+                  <input
+                    ref={coverInputRef}
+                    type="file"
+                    accept="image/*"
+                    style={{ display: 'none' }}
+                    onChange={(e) => { setIsDirty(true); handleCoverUpload(e); }}
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => coverInputRef.current?.click()}
+                  >
+                    <ImageIcon size={15} />
+                    <span>{coverImage ? (t('CreateEdit.ChangeCover') || 'Change Cover') : (t('CreateEdit.AddCover') || 'Cover Image')}</span>
+                  </button>
+                  {coverImage && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label="Remove cover image"
+                      onClick={() => { setCoverImage(null); setIsDirty(true); }}
+                    >
+                      <CloseIcon size={14} />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+
             {coverImage && (
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCoverImage(null)}>
-                ✕
-              </button>
+              <div style={{ marginBottom: 16 }}>
+                <img
+                  src={coverImage}
+                  alt="Routine cover"
+                  style={{ maxHeight: 140, borderRadius: 'var(--radius)', border: '1px solid var(--border)', objectFit: 'cover' }}
+                />
+              </div>
+            )}
+
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label" htmlFor="routine-description">
+                {t('CreateEdit.Description')}
+              </label>
+              <textarea
+                id="routine-description"
+                className="form-input form-textarea"
+                value={description}
+                onChange={(e) => { setDescription(e.target.value.slice(0, 500)); setIsDirty(true); }}
+                placeholder={t('CreateEdit.DescriptionPlaceholder')}
+                rows={3}
+              />
+              <span style={{ fontSize: '.75rem', color: 'var(--text-3)', textAlign: 'right', display: 'block', marginTop: 2 }}>
+                {description.length}/500
+              </span>
+            </div>
+
+            {isEdit && timestamps.createdAt && (
+              <div style={{ fontSize: '0.78rem', color: 'var(--text-3)', marginTop: 12, display: 'flex', gap: 16, flexWrap: 'wrap' }}>
+                <span>{t('CreateEdit.CreatedAt') || 'Created'}: {new Date(timestamps.createdAt).toLocaleString()}</span>
+                {timestamps.updatedAt && (
+                  <span>{t('CreateEdit.UpdatedAt') || 'Updated'}: {new Date(timestamps.updatedAt).toLocaleString()}</span>
+                )}
+              </div>
             )}
           </div>
-        </div>
-      </div>
-
-      {coverImage && (
-        <div style={{ marginBottom: 16 }}>
-          <img
-            src={coverImage}
-            alt="Routine cover"
-            style={{ maxHeight: 140, borderRadius: 'var(--radius)', border: '1px solid var(--border)', objectFit: 'cover' }}
-          />
-        </div>
-      )}
-
-      {isEdit && timestamps.createdAt && (
-        <div style={{ fontSize: '0.78rem', color: 'var(--text-3)', marginBottom: 14, display: 'flex', gap: 16, flexWrap: 'wrap' }}>
-          <span>{t('CreateEdit.CreatedAt') || 'Created'}: {new Date(timestamps.createdAt).toLocaleString()}</span>
-          {timestamps.updatedAt && (
-            <span>{t('CreateEdit.UpdatedAt') || 'Updated'}: {new Date(timestamps.updatedAt).toLocaleString()}</span>
-          )}
-        </div>
-      )}
-
-      <div className="form-group">
-        <label className="form-label" htmlFor="routine-description">
-          {t('CreateEdit.Description')}
-        </label>
-        <textarea
-          id="routine-description"
-          className="form-input form-textarea"
-          value={description}
-          onChange={(e) => setDescription(e.target.value.slice(0, 500))}
-          placeholder={t('CreateEdit.DescriptionPlaceholder')}
-          rows={3}
-        />
+        )}
       </div>
 
       {/* Routine Structure & Intervals Section */}
@@ -997,8 +1132,9 @@ export default function CreateEditRoutine({ showToast }) {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
           <h2 style={{ fontSize: '1.1rem', fontWeight: 700 }}>{t('CreateEdit.Intervals')}</h2>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={handleAddBlankSection}>
-              📁 + {t('CreateEdit.AddBlankSection')}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setIsDirty(true); handleAddBlankSection(); }}>
+              <FolderIcon size={15} />
+              <span>+ {t('CreateEdit.AddBlankSection')}</span>
             </button>
             <button
               type="button"
@@ -1006,10 +1142,12 @@ export default function CreateEditRoutine({ showToast }) {
               onClick={() => handleOpenPickerModal(null, 0)}
               title={t('CreateEdit.FromTemplate')}
             >
-              📑 {t('CreateEdit.FromTemplate')}
+              <LayersIcon size={15} />
+              <span>{t('CreateEdit.FromTemplate')}</span>
             </button>
             <button type="button" className="btn btn-primary btn-sm" onClick={() => openAddInterval(null)}>
-              + {t('CreateEdit.AddInterval')}
+              <PlusIcon size={15} />
+              <span>{t('CreateEdit.AddInterval')}</span>
             </button>
           </div>
         </div>
@@ -1054,20 +1192,25 @@ export default function CreateEditRoutine({ showToast }) {
       </div>
 
       {/* Schedule */}
-      <ScheduleSection schedule={schedule} onChange={setSchedule} />
+      <ScheduleSection schedule={schedule} onChange={(val) => { setSchedule(val); setIsDirty(true); }} />
 
       {/* Actions */}
-      <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', paddingTop: 8 }}>
-        <button type="button" className="btn btn-ghost" onClick={() => navigate(isEdit ? '/manage' : '/')}>
-          {t('CreateEdit.Cancel')}
-        </button>
-        <button type="button" className="btn btn-primary btn-lg" disabled={saving} onClick={handleSave}>
-          {saving
-            ? t('CreateEdit.Saving')
-            : isEdit
-            ? t('CreateEdit.SaveChanges')
-            : `✦ ${t('CreateEdit.SaveRoutine')}`}
-        </button>
+      <div style={{ display: 'flex', gap: 12, justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', paddingTop: 8 }}>
+        <div style={{ fontSize: '.84rem', color: isDirty ? 'var(--warn)' : 'var(--text-3)', fontWeight: isDirty ? 600 : 400 }}>
+          {isDirty ? `● ${t('Common.UnsavedChanges') || 'You have unsaved changes'}` : ''}
+        </div>
+        <div style={{ display: 'flex', gap: 12 }}>
+          <button type="button" className="btn btn-ghost" onClick={handleCancelClick}>
+            {t('CreateEdit.Cancel')}
+          </button>
+          <button type="button" className="btn btn-primary btn-lg" disabled={saving} onClick={handleSave}>
+            {saving
+              ? t('CreateEdit.Saving')
+              : isEdit
+              ? t('CreateEdit.SaveChanges')
+              : t('CreateEdit.SaveRoutine')}
+          </button>
+        </div>
       </div>
 
       {/* Interval Modal */}
@@ -1103,120 +1246,80 @@ export default function CreateEditRoutine({ showToast }) {
         />
       )}
 
+      {/* Unsaved Changes Discard Modal */}
+      {showDiscardModal && (
+        <Modal
+          title={t('Common.UnsavedChanges') || 'Unsaved changes'}
+          size="sm"
+          onClose={() => setShowDiscardModal(false)}
+          closeLabel={t('Common.Close') || 'Close'}
+          footer={
+            <>
+              <button type="button" className="btn btn-ghost" onClick={() => setShowDiscardModal(false)}>
+                {t('CreateEdit.Cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => {
+                  setIsDirty(false);
+                  setShowDiscardModal(false);
+                  navigate(isEdit ? '/manage' : '/');
+                }}
+              >
+                {t('Common.DiscardChanges') || 'Discard'}
+              </button>
+            </>
+          }
+        >
+          <div className="modal-body">
+            <p className="confirm-text">
+              {t('Common.DiscardConfirm') || 'You have unsaved changes. Leave and discard them?'}
+            </p>
+          </div>
+        </Modal>
+      )}
+
       {/* Quick Unlink Section Confirmation Modal */}
       {unlinkModal && (
-        <div className="modal-overlay" onClick={() => setUnlinkModal(null)}>
-          <div className="modal modal-sm" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-title">🔓 {t('TemplateLink.UnlinkTitle') || 'Unlink Section from Template?'}</h3>
-              <button type="button" className="modal-close" onClick={() => setUnlinkModal(null)}>✕</button>
-            </div>
-            <div className="modal-body">
-              <p className="confirm-text">
-                {t('TemplateLink.UnlinkBody', { section: unlinkModal.sectionName, template: unlinkModal.templateName }) ||
-                  `Section "${unlinkModal.sectionName}" will be permanently detached from template "${unlinkModal.templateName}". Future template edits will not update this block.`}
-              </p>
-            </div>
-            <div className="modal-footer">
+        <Modal
+          title={t('TemplateLink.UnlinkTitle') || 'Unlink Section from Template?'}
+          size="sm"
+          onClose={() => setUnlinkModal(null)}
+          closeLabel={t('Common.Close') || 'Close'}
+          footer={
+            <>
               <button type="button" className="btn btn-ghost" onClick={() => setUnlinkModal(null)}>
                 {t('CreateEdit.Cancel')}
               </button>
               <button type="button" className="btn btn-danger" onClick={handleConfirmUnlinkSection}>
-                🔓 {t('TemplateLink.UnlinkConfirm') || 'Unlink Permanently'}
+                {t('TemplateLink.UnlinkConfirm') || 'Unlink Permanently'}
               </button>
-            </div>
+            </>
+          }
+        >
+          <div className="modal-body">
+            <p className="confirm-text">
+              {t('TemplateLink.UnlinkBody', { section: unlinkModal.sectionName, template: unlinkModal.templateName }) ||
+                `Section "${unlinkModal.sectionName}" will be permanently detached from template "${unlinkModal.templateName}". Future template edits will not update this block.`}
+            </p>
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Routine Save Linked-Sections Decision Modal */}
       {linkDecisionModal && (
-        <div className="modal-overlay" onClick={() => setLinkDecisionModal(null)}>
-          <div className="modal modal-lg" onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <div>
-                <h3 className="modal-title">🔗 {t('TemplateLink.SaveDecisionTitle') || 'Modified Linked Section Templates'}</h3>
-                <p className="modal-subtitle" style={{ fontSize: '0.85rem', color: 'var(--text-3)', marginTop: 4 }}>
-                  {t('TemplateLink.SaveDecisionSubtitle') ||
-                    'You modified one or more sections linked to a template. Choose how each block should be saved:'}
-                </p>
-              </div>
-              <button type="button" className="modal-close" onClick={() => setLinkDecisionModal(null)}>✕</button>
-            </div>
-            <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12, maxHeight: '60vh', overflowY: 'auto' }}>
-              {linkDecisionModal.changes.map((chg) => (
-                <div
-                  key={chg.pathKey}
-                  style={{
-                    border: '1px solid var(--border)',
-                    borderRadius: 10,
-                    padding: 12,
-                    background: 'var(--surface-2)'
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
-                    <strong>🔗 {chg.section.name || chg.template.name}</strong>
-                    <span style={{ fontSize: '0.78rem', color: 'var(--text-3)' }}>
-                      {t('TemplateLink.SourceTemplateLabel') || 'Template'}: {chg.template.name}
-                    </span>
-                  </div>
-                  {chg.otherRoutines.length > 0 && (
-                    <div style={{ fontSize: '0.8rem', color: 'var(--text-2)', marginBottom: 10 }}>
-                      {t('TemplateLink.AlsoUsedIn', { count: chg.otherRoutines.length }) ||
-                        `Also used in ${chg.otherRoutines.length} other routine(s):`}{' '}
-                      <span style={{ color: 'var(--text-3)' }}>
-                        {chg.otherRoutines.map((r) => r.name).join(', ')}
-                      </span>
-                    </div>
-                  )}
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer', fontSize: '0.86rem' }}>
-                      <input
-                        type="radio"
-                        name={`link-choice-${chg.pathKey}`}
-                        checked={chg.choice === 'propagate'}
-                        onChange={() =>
-                          setLinkDecisionModal((prev) => ({
-                            ...prev,
-                            changes: prev.changes.map((c) =>
-                              c.pathKey === chg.pathKey ? { ...c, choice: 'propagate' } : c
-                            )
-                          }))
-                        }
-                      />
-                      <span>
-                        <strong>{t('TemplateLink.OptionPropagate') || 'Update template & propagate'}</strong> —{' '}
-                        <span style={{ color: 'var(--text-3)' }}>
-                          {t('TemplateLink.OptionPropagateDesc') || 'Update the source template and all linked routines.'}
-                        </span>
-                      </span>
-                    </label>
-                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer', fontSize: '0.86rem' }}>
-                      <input
-                        type="radio"
-                        name={`link-choice-${chg.pathKey}`}
-                        checked={chg.choice === 'unlink'}
-                        onChange={() =>
-                          setLinkDecisionModal((prev) => ({
-                            ...prev,
-                            changes: prev.changes.map((c) =>
-                              c.pathKey === chg.pathKey ? { ...c, choice: 'unlink' } : c
-                            )
-                          }))
-                        }
-                      />
-                      <span>
-                        <strong>{t('TemplateLink.OptionUnlink') || 'Edit only this routine & unlink permanently'}</strong> —{' '}
-                        <span style={{ color: 'var(--text-3)' }}>
-                          {t('TemplateLink.OptionUnlinkDesc') || 'Detach this block forever from the template and keep the template unchanged.'}
-                        </span>
-                      </span>
-                    </label>
-                  </div>
-                </div>
-              ))}
-            </div>
-            <div className="modal-footer">
+        <Modal
+          title={t('TemplateLink.SaveDecisionTitle') || 'Modified Linked Section Templates'}
+          subtitle={
+            t('TemplateLink.SaveDecisionSubtitle') ||
+            'You modified one or more sections linked to a template. Choose how each block should be saved:'
+          }
+          size="lg"
+          onClose={() => setLinkDecisionModal(null)}
+          closeLabel={t('Common.Close') || 'Close'}
+          footer={
+            <>
               <button type="button" className="btn btn-ghost" onClick={() => setLinkDecisionModal(null)}>
                 {t('CreateEdit.Cancel')}
               </button>
@@ -1233,11 +1336,86 @@ export default function CreateEditRoutine({ showToast }) {
                   });
                 }}
               >
-                ✓ {t('TemplateLink.ConfirmAndSave') || 'Confirm & Save'}
+                <CheckIcon size={16} />
+                <span>{t('TemplateLink.ConfirmAndSave') || 'Confirm & Save'}</span>
               </button>
-            </div>
+            </>
+          }
+        >
+          <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 12, maxHeight: '60vh', overflowY: 'auto' }}>
+            {linkDecisionModal.changes.map((chg) => (
+              <div
+                key={chg.pathKey}
+                style={{
+                  border: '1px solid var(--border)',
+                  borderRadius: 10,
+                  padding: 12,
+                  background: 'var(--surface-2)'
+                }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 8, flexWrap: 'wrap' }}>
+                  <strong>{chg.section.name || chg.template.name}</strong>
+                  <span style={{ fontSize: '0.78rem', color: 'var(--text-3)' }}>
+                    {t('TemplateLink.SourceTemplateLabel') || 'Template'}: {chg.template.name}
+                  </span>
+                </div>
+                {chg.otherRoutines.length > 0 && (
+                  <div style={{ fontSize: '0.8rem', color: 'var(--text-2)', marginBottom: 10 }}>
+                    {t('TemplateLink.AlsoUsedIn', { count: chg.otherRoutines.length }) ||
+                      `Also used in ${chg.otherRoutines.length} other routine(s):`}{' '}
+                    <span style={{ color: 'var(--text-3)' }}>
+                      {chg.otherRoutines.map((r) => r.name).join(', ')}
+                    </span>
+                  </div>
+                )}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                  <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer', fontSize: '0.86rem' }}>
+                    <input
+                      type="radio"
+                      name={`link-choice-${chg.pathKey}`}
+                      checked={chg.choice === 'propagate'}
+                      onChange={() =>
+                        setLinkDecisionModal((prev) => ({
+                          ...prev,
+                          changes: prev.changes.map((c) =>
+                            c.pathKey === chg.pathKey ? { ...c, choice: 'propagate' } : c
+                          )
+                        }))
+                      }
+                    />
+                    <span>
+                      <strong>{t('TemplateLink.OptionPropagate') || 'Update template & propagate'}</strong> —{' '}
+                      <span style={{ color: 'var(--text-3)' }}>
+                        {t('TemplateLink.OptionPropagateDesc') || 'Update the source template and all linked routines.'}
+                      </span>
+                    </span>
+                  </label>
+                  <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, cursor: 'pointer', fontSize: '0.86rem' }}>
+                    <input
+                      type="radio"
+                      name={`link-choice-${chg.pathKey}`}
+                      checked={chg.choice === 'unlink'}
+                      onChange={() =>
+                        setLinkDecisionModal((prev) => ({
+                          ...prev,
+                          changes: prev.changes.map((c) =>
+                            c.pathKey === chg.pathKey ? { ...c, choice: 'unlink' } : c
+                          )
+                        }))
+                      }
+                    />
+                    <span>
+                      <strong>{t('TemplateLink.OptionUnlink') || 'Edit only this routine & unlink permanently'}</strong> —{' '}
+                      <span style={{ color: 'var(--text-3)' }}>
+                        {t('TemplateLink.OptionUnlinkDesc') || 'Detach this block forever from the template and keep the template unchanged.'}
+                      </span>
+                    </span>
+                  </label>
+                </div>
+              </div>
+            ))}
           </div>
-        </div>
+        </Modal>
       )}
 
       {/* Floating Sticky Action Bar for Easy Scrolling */}

@@ -4,8 +4,21 @@ import { compressImageFile, formatFileSize } from '../utils/imageCompressor';
 import { SOUND_OPTIONS } from '../sounds';
 import { normalizeIntervalTools } from '../utils/intervalTools';
 import IntervalToolsConfigurator from './IntervalToolsConfigurator';
+import Modal from './Modal';
+import { ChevronDownIcon, ImageIcon, RotateCcwIcon, SlidersIcon, TrashIcon, UploadIcon } from './Icons';
 
 const MAX_IMAGES = 5;
+const QUICK_DURATIONS = [
+  { label: '15s', duration: 15, unit: 'seconds' },
+  { label: '20s', duration: 20, unit: 'seconds' },
+  { label: '30s', duration: 30, unit: 'seconds' },
+  { label: '45s', duration: 45, unit: 'seconds' },
+  { label: '60s', duration: 60, unit: 'seconds' },
+  { label: '90s', duration: 90, unit: 'seconds' },
+  { label: '2m', duration: 2, unit: 'minutes' },
+  { label: '3m', duration: 3, unit: 'minutes' },
+  { label: '5m', duration: 5, unit: 'minutes' }
+];
 
 export default function IntervalFormModal({ interval, onSave, onClose }) {
   const { config, t } = useConfig();
@@ -29,6 +42,16 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
   const [tools, setTools] = useState(() => normalizeIntervalTools(interval?.tools));
   const [compressing, setCompressing] = useState(false);
   const [error, setError] = useState('');
+
+  const hasAdvancedValues = Boolean(
+    interval?.customColor ||
+    interval?.sound ||
+    (interval?.countdownSec !== null && interval?.countdownSec !== undefined && interval?.countdownSec !== '') ||
+    interval?.notes ||
+    interval?.repeatTarget ||
+    (Array.isArray(interval?.images) && interval.images.length > 0)
+  );
+  const [showAdvanced, setShowAdvanced] = useState(hasAdvancedValues);
 
   // Focus first input
   useEffect(() => {
@@ -97,204 +120,270 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') {
+    if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA' && e.target.tagName !== 'BUTTON') {
       e.preventDefault();
       handleSave();
     }
-    if (e.key === 'Escape') onClose();
   };
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
-      <div className="modal modal-md" onClick={(e) => e.stopPropagation()} onKeyDown={handleKeyDown}>
-        <div className="modal-header">
-          <h3 className="modal-title">{isEdit ? t('IntervalModal.HeaderEdit') : t('IntervalModal.HeaderAdd')}</h3>
-          <button type="button" className="modal-close" onClick={onClose}>✕</button>
+    <Modal
+      title={isEdit ? t('IntervalModal.HeaderEdit') : t('IntervalModal.HeaderAdd')}
+      size="md"
+      onClose={onClose}
+      closeLabel={t('Common.Close') || 'Close'}
+      onKeyDown={handleKeyDown}
+      footer={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            {t('IntervalModal.Cancel')}
+          </button>
+          <button type="button" className="btn btn-primary" onClick={handleSave} disabled={compressing}>
+            {isEdit ? t('IntervalModal.Save') : t('IntervalModal.Add')}
+          </button>
+        </>
+      }
+    >
+      <div className="modal-body">
+        {/* Core Fields: Duration + Unit + Type + Description */}
+        <div className="form-row">
+          <div className="form-group" style={{ marginBottom: 10 }}>
+            <label className="form-label" htmlFor="iv-duration">{t('IntervalModal.Duration')}</label>
+            <input
+              id="iv-duration"
+              className="form-input"
+              type="number"
+              min={1}
+              max={9999}
+              value={duration}
+              onChange={(e) => setDuration(e.target.value)}
+            />
+          </div>
+          <div className="form-group" style={{ marginBottom: 10 }}>
+            <label className="form-label" htmlFor="iv-unit">{t('IntervalModal.Unit')}</label>
+            <select id="iv-unit" className="form-select" value={unit} onChange={(e) => setUnit(e.target.value)}>
+              <option value="seconds">{t('IntervalModal.Seconds')}</option>
+              <option value="minutes">{t('IntervalModal.Minutes')}</option>
+            </select>
+          </div>
         </div>
-        <div className="modal-body">
-          <div className="form-row">
-            <div className="form-group">
-              <label className="form-label" htmlFor="iv-duration">{t('IntervalModal.Duration')}</label>
-              <input
-                id="iv-duration"
-                className="form-input"
-                type="number"
-                min={1}
-                max={9999}
-                value={duration}
-                onChange={(e) => setDuration(e.target.value)}
-              />
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="iv-unit">{t('IntervalModal.Unit')}</label>
-              <select id="iv-unit" className="form-select" value={unit} onChange={(e) => setUnit(e.target.value)}>
-                <option value="seconds">{t('IntervalModal.Seconds')}</option>
-                <option value="minutes">{t('IntervalModal.Minutes')}</option>
-              </select>
-            </div>
-          </div>
 
-          <div className="form-row">
-            <div className="form-group">
-              <label className="form-label" htmlFor="iv-type">{t('IntervalModal.Type')}</label>
-              <select id="iv-type" className="form-select" value={type} onChange={(e) => setType(e.target.value)}>
-                {config.intervalTypes.map((tItem) => (
-                  <option key={tItem.value} value={tItem.value}>{tItem.icon ? `${tItem.icon} ` : ''}{tItem.label}</option>
-                ))}
-              </select>
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="iv-repeat">{t('IntervalModal.RepeatTarget') || 'Rep / Target Indicator'}</label>
-              <input
-                id="iv-repeat"
-                className="form-input"
-                type="text"
-                maxLength={40}
-                value={repeatTarget}
-                placeholder={t('IntervalModal.RepeatTargetPlaceholder') || 'e.g. 12 reps / Max effort'}
-                onChange={(e) => setRepeatTarget(e.target.value)}
-              />
-            </div>
+        {/* Quick Duration Chips */}
+        <div style={{ marginBottom: 16 }}>
+          <span className="form-label" style={{ display: 'block', marginBottom: 4 }}>
+            {t('IntervalModal.QuickDurations') || 'Quick duration'}
+          </span>
+          <div className="quick-chips-row" style={{ marginTop: 0 }}>
+            {QUICK_DURATIONS.map((q) => {
+              const active = Number(duration) === q.duration && unit === q.unit;
+              return (
+                <button
+                  key={q.label}
+                  type="button"
+                  className={`quick-chip${active ? ' active' : ''}`}
+                  aria-pressed={active}
+                  onClick={() => {
+                    setDuration(q.duration);
+                    setUnit(q.unit);
+                  }}
+                >
+                  {q.label}
+                </button>
+              );
+            })}
           </div>
+        </div>
 
-          <div className="form-row-3">
-            <div className="form-group">
-              <label className="form-label" htmlFor="iv-color">{t('IntervalModal.CustomColor') || 'Color Override'}</label>
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+        <div className="form-group">
+          <label className="form-label" htmlFor="iv-type">{t('IntervalModal.Type')}</label>
+          <select id="iv-type" className="form-select" value={type} onChange={(e) => setType(e.target.value)}>
+            {config.intervalTypes.map((tItem) => (
+              <option key={tItem.value} value={tItem.value}>
+                {tItem.icon ? `${tItem.icon} ` : ''}{tItem.label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="form-group">
+          <label className="form-label" htmlFor="iv-desc">{t('IntervalModal.Description')}</label>
+          <textarea
+            id="iv-desc"
+            className="form-input form-textarea"
+            value={description}
+            maxLength={500}
+            rows={2}
+            placeholder={t('IntervalModal.DescPlaceholder')}
+            onChange={(e) => setDescription(e.target.value)}
+          />
+          <span style={{ fontSize: '.75rem', color: 'var(--text-3)', textAlign: 'right', display: 'block', marginTop: 2 }}>
+            {description.length}/500
+          </span>
+        </div>
+
+        {/* Progressive Disclosure: Advanced Options */}
+        <div className="disclosure-box" style={{ marginBottom: 12 }}>
+          <button
+            type="button"
+            className="disclosure-trigger"
+            onClick={() => setShowAdvanced((s) => !s)}
+            aria-expanded={showAdvanced}
+            style={{ padding: '10px 14px', minHeight: 42, fontSize: '.86rem' }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <SlidersIcon size={15} style={{ color: 'var(--primary)' }} />
+              <span>{t('IntervalModal.AdvancedOptions') || 'Advanced options (color, sound, notes, images)'}</span>
+            </span>
+            <ChevronDownIcon
+              size={15}
+              style={{ transform: showAdvanced ? 'rotate(180deg)' : 'rotate(0deg)', transition: 'transform .2s ease' }}
+            />
+          </button>
+
+          {showAdvanced && (
+            <div className="disclosure-body" style={{ padding: '14px' }}>
+              <div className="form-row">
+                <div className="form-group">
+                  <label className="form-label" htmlFor="iv-repeat">{t('IntervalModal.RepeatTarget') || 'Rep / Target Indicator'}</label>
+                  <input
+                    id="iv-repeat"
+                    className="form-input"
+                    type="text"
+                    maxLength={40}
+                    value={repeatTarget}
+                    placeholder={t('IntervalModal.RepeatTargetPlaceholder') || 'e.g. 12 reps / Max effort'}
+                    onChange={(e) => setRepeatTarget(e.target.value)}
+                  />
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="iv-notes">{t('IntervalModal.Notes') || 'Coaching Notes (Optional)'}</label>
+                  <input
+                    id="iv-notes"
+                    className="form-input"
+                    type="text"
+                    maxLength={300}
+                    value={notes}
+                    placeholder={t('IntervalModal.NotesPlaceholder') || 'Form cues, tempo, weight...'}
+                    onChange={(e) => setNotes(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="form-row-3">
+                <div className="form-group">
+                  <label className="form-label" htmlFor="iv-color">{t('IntervalModal.CustomColor') || 'Color Override'}</label>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <input
+                      id="iv-color"
+                      type="color"
+                      value={customColor || (config.intervalTypes.find((x) => x.value === type)?.color || '#6c63ff')}
+                      onChange={(e) => setCustomColor(e.target.value)}
+                      style={{ width: 42, height: 38, border: 'none', background: 'transparent', cursor: 'pointer' }}
+                    />
+                    {customColor && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label="Reset color override"
+                        onClick={() => setCustomColor('')}
+                      >
+                        <RotateCcwIcon size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="iv-sound">{t('IntervalModal.Sound') || 'Transition Sound'}</label>
+                  <select id="iv-sound" className="form-select" value={sound} onChange={(e) => setSound(e.target.value)}>
+                    <option value="">{t('IntervalModal.InheritFromType') || 'Inherit from type'}</option>
+                    {SOUND_OPTIONS.map((s) => (
+                      <option key={s.id} value={s.id}>{t(s.labelKey) || s.defaultLabel}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="form-group">
+                  <label className="form-label" htmlFor="iv-countdown">{t('IntervalModal.Countdown') || 'Pre-Countdown'}</label>
+                  <select id="iv-countdown" className="form-select" value={countdownSec} onChange={(e) => setCountdownSec(e.target.value)}>
+                    <option value="">{t('IntervalModal.InheritFromConfig') || 'Default'}</option>
+                    <option value="0">0s</option>
+                    <option value="3">3s</option>
+                    <option value="5">5s</option>
+                    <option value="10">10s</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Image Uploading Section */}
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+                  <label className="form-label" style={{ marginBottom: 0, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <ImageIcon size={14} />
+                    <span>{t('IntervalModal.Images') || 'Interval Images'} ({images.length}/{MAX_IMAGES})</span>
+                  </label>
+                  <span style={{ fontSize: '0.75rem', color: 'var(--text-3)' }}>
+                    {t('IntervalModal.MaxOneMb') || 'Max 1 MB each (auto-compressed)'}
+                  </span>
+                </div>
+
                 <input
-                  id="iv-color"
-                  type="color"
-                  value={customColor || (config.intervalTypes.find((x) => x.value === type)?.color || '#6c63ff')}
-                  onChange={(e) => setCustomColor(e.target.value)}
-                  style={{ width: 42, height: 38, border: 'none', background: 'transparent', cursor: 'pointer' }}
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  style={{ display: 'none' }}
+                  onChange={handleImageUpload}
+                  disabled={images.length >= MAX_IMAGES || compressing}
                 />
-                {customColor && (
-                  <button type="button" className="btn btn-ghost btn-xs" onClick={() => setCustomColor('')}>
-                    ↺
+
+                {images.length > 0 && (
+                  <div className="interval-image-strip">
+                    {images.map((img, idx) => (
+                      <div key={img.id || idx} className="interval-image-thumb-card">
+                        <img src={img.dataUrl} alt={img.name || `Image ${idx + 1}`} className="interval-image-thumb-img" />
+                        <div className="interval-image-thumb-overlay">
+                          <span className="interval-image-size-tag">{formatFileSize(img.sizeBytes)}</span>
+                          <button
+                            type="button"
+                            className="interval-image-delete-btn"
+                            style={{ width: 26, height: 26 }}
+                            aria-label={t('Hint.RemoveImage') || 'Delete image'}
+                            title={t('Hint.RemoveImage') || 'Delete image'}
+                            onClick={() => handleRemoveImage(img.id)}
+                          >
+                            <TrashIcon size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {images.length < MAX_IMAGES && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    style={{ width: '100%', justifyContent: 'center', marginTop: images.length > 0 ? 8 : 0, borderStyle: 'dashed' }}
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={compressing}
+                  >
+                    <UploadIcon size={15} />
+                    <span>
+                      {compressing
+                        ? (t('IntervalModal.Compressing') || 'Compressing images...')
+                        : `${t('IntervalModal.UploadImages') || 'Upload Images'} (${images.length}/${MAX_IMAGES})`}
+                    </span>
                   </button>
                 )}
               </div>
             </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="iv-sound">{t('IntervalModal.Sound') || 'Transition Sound'}</label>
-              <select id="iv-sound" className="form-select" value={sound} onChange={(e) => setSound(e.target.value)}>
-                <option value="">{t('IntervalModal.InheritFromType') || 'Inherit from type'}</option>
-                {SOUND_OPTIONS.map((s) => (
-                  <option key={s.id} value={s.id}>{t(s.labelKey) || s.defaultLabel}</option>
-                ))}
-              </select>
-            </div>
-            <div className="form-group">
-              <label className="form-label" htmlFor="iv-countdown">{t('IntervalModal.Countdown') || 'Pre-Countdown'}</label>
-              <select id="iv-countdown" className="form-select" value={countdownSec} onChange={(e) => setCountdownSec(e.target.value)}>
-                <option value="">{t('IntervalModal.InheritFromConfig') || 'Default'}</option>
-                <option value="0">0s</option>
-                <option value="3">3s</option>
-                <option value="5">5s</option>
-                <option value="10">10s</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="iv-desc">{t('IntervalModal.Description')}</label>
-            <textarea
-              id="iv-desc"
-              className="form-input form-textarea"
-              value={description}
-              maxLength={500}
-              placeholder={t('IntervalModal.DescPlaceholder')}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-            <span style={{ fontSize: '.75rem', color: 'var(--text-3)', textAlign: 'right', display: 'block', marginTop: 2 }}>
-              {description.length}/500
-            </span>
-          </div>
-
-          <div className="form-group">
-            <label className="form-label" htmlFor="iv-notes">{t('IntervalModal.Notes') || 'Coaching Notes (Optional)'}</label>
-            <input
-              id="iv-notes"
-              className="form-input"
-              type="text"
-              maxLength={300}
-              value={notes}
-              placeholder={t('IntervalModal.NotesPlaceholder') || 'Form cues, tempo, weight...'}
-              onChange={(e) => setNotes(e.target.value)}
-            />
-          </div>
-
-          {/* Image Uploading Section */}
-          <div className="form-group" style={{ marginTop: 12 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
-              <label className="form-label" style={{ marginBottom: 0 }}>
-                🖼 {t('IntervalModal.Images') || 'Interval Images'} ({images.length}/{MAX_IMAGES})
-              </label>
-              <span style={{ fontSize: '0.75rem', color: 'var(--text-3)' }}>
-                {t('IntervalModal.MaxOneMb') || 'Max 1 MB each (auto-compressed)'}
-              </span>
-            </div>
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              multiple
-              style={{ display: 'none' }}
-              onChange={handleImageUpload}
-              disabled={images.length >= MAX_IMAGES || compressing}
-            />
-
-            {/* Thumbnail Strip */}
-            {images.length > 0 && (
-              <div className="interval-image-strip">
-                {images.map((img, idx) => (
-                  <div key={img.id || idx} className="interval-image-thumb-card">
-                    <img src={img.dataUrl} alt={img.name || `Image ${idx + 1}`} className="interval-image-thumb-img" />
-                    <div className="interval-image-thumb-overlay">
-                      <span className="interval-image-size-tag">{formatFileSize(img.sizeBytes)}</span>
-                      <button
-                        type="button"
-                        className="interval-image-delete-btn"
-                        title="Delete image"
-                        onClick={() => handleRemoveImage(img.id)}
-                      >
-                        🗑
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Upload Button */}
-            {images.length < MAX_IMAGES && (
-              <button
-                type="button"
-                className="btn btn-ghost btn-sm"
-                style={{ width: '100%', marginTop: images.length > 0 ? 8 : 0, borderStyle: 'dashed' }}
-                onClick={() => fileInputRef.current?.click()}
-                disabled={compressing}
-              >
-                {compressing
-                  ? `⏳ ${t('IntervalModal.Compressing') || 'Compressing images...'}`
-                  : `📤 + ${t('IntervalModal.UploadImages') || 'Upload Images'} (${images.length}/${MAX_IMAGES})`}
-              </button>
-            )}
-          </div>
-
-          {/* Optional Interval Tools */}
-          <IntervalToolsConfigurator tools={tools} onChange={setTools} />
-
-          {error && <p className="form-error" style={{ marginBottom: 8 }}>{error}</p>}
+          )}
         </div>
-        <div className="modal-footer">
-          <button type="button" className="btn btn-ghost" onClick={onClose}>{t('IntervalModal.Cancel')}</button>
-          <button type="button" className="btn btn-primary" onClick={handleSave} disabled={compressing}>
-            {isEdit ? t('IntervalModal.Save') : t('IntervalModal.Add')}
-          </button>
-        </div>
+
+        {/* Optional Interval Tools */}
+        <IntervalToolsConfigurator tools={tools} onChange={setTools} />
+
+        {error && <p className="form-error" role="alert" style={{ marginBottom: 8 }}>{error}</p>}
       </div>
-    </div>
+    </Modal>
   );
 }

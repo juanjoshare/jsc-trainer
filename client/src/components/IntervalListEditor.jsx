@@ -18,6 +18,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { useConfig } from '../contexts/ConfigContext';
 import { getIntervalToolBadges } from '../utils/intervalTools';
 import SectionItemEditor from './SectionItemEditor';
+import { GripIcon, EditIcon, CopyIcon, TrashIcon } from './Icons';
 
 function SortableStandaloneInterval({
   iv,
@@ -28,7 +29,7 @@ function SortableStandaloneInterval({
   isSelected,
   onToggleSelect
 }) {
-  const { config } = useConfig();
+  const { config, t } = useConfig();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: iv.id
   });
@@ -54,10 +55,13 @@ function SortableStandaloneInterval({
       <input
         type="checkbox"
         checked={isSelected}
+        aria-label={`Select interval ${iv.description || typeDef.label}`}
         onChange={() => onToggleSelect(index)}
-        style={{ accentColor: 'var(--primary)', cursor: 'pointer', flexShrink: 0 }}
+        style={{ accentColor: 'var(--primary)', cursor: 'pointer', flexShrink: 0, width: 18, height: 18 }}
       />
-      <span className="interval-drag" {...attributes} {...listeners} title="Reorder">⠿</span>
+      <span className="interval-drag" {...attributes} {...listeners} title={t('Hint.DragToReorder') || 'Reorder'} aria-label={t('Hint.DragToReorder') || 'Reorder'}>
+        <GripIcon size={16} />
+      </span>
       <div className="interval-info">
         <div className="interval-info-top">
           <span
@@ -97,26 +101,29 @@ function SortableStandaloneInterval({
         <button
           type="button"
           className="icon-btn"
-          title="Edit"
+          title={t('Manage.Edit') || 'Edit'}
+          aria-label={t('Hint.EditInterval') || 'Edit interval'}
           onClick={() => onEdit(iv, index, null)}
         >
-          ✏️
+          <EditIcon size={15} />
         </button>
         <button
           type="button"
           className="icon-btn"
-          title="Duplicate"
+          title={t('Manage.Duplicate') || 'Duplicate'}
+          aria-label={t('Hint.DuplicateInterval') || 'Duplicate interval'}
           onClick={() => onDuplicate(index, null)}
         >
-          📋
+          <CopyIcon size={15} />
         </button>
         <button
           type="button"
           className="icon-btn danger"
-          title="Delete"
+          title={t('Manage.Delete') || 'Delete'}
+          aria-label={t('Hint.DeleteInterval') || 'Delete interval'}
           onClick={() => onDelete([index], null)}
         >
-          🗑
+          <TrashIcon size={15} />
         </button>
       </div>
     </div>
