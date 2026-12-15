@@ -124,7 +124,7 @@ export default function App() {
         <Link to="/" className="nav-brand" title={t('Hint.GoHome')}>
           <span className="brand-icon">⚡</span>
           <span className="brand-name">{t('Nav.Brand')}</span>
-          <span className="version-pill" style={{ fontSize: '0.68rem', padding: '2px 6px', borderRadius: '10px', background: 'rgba(99, 102, 241, 0.2)', color: 'var(--primary)', fontWeight: 700, marginLeft: 6 }}>v1.2 (3-Level & Media)</span>
+          <span className="version-pill" style={{ fontSize: '0.68rem', padding: '2px 6px', borderRadius: '10px', background: 'rgba(99, 102, 241, 0.2)', color: 'var(--primary)', fontWeight: 700, marginLeft: 6, whiteSpace: 'nowrap' }}>v2.0</span>
         </Link>
         <div className="nav-links">
           {navItems.filter((n) => !n.isLogo).map((n) => (
@@ -140,7 +140,7 @@ export default function App() {
         </div>
 
         {/* Sync Status & User Profile Control */}
-        <div style={{ marginLeft: '12px', display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ marginLeft: '12px', display: 'flex', alignItems: 'center', gap: '10px', flexShrink: 0 }}>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -165,7 +165,7 @@ export default function App() {
               alt={user.name}
               style={{ width: '26px', height: '26px', borderRadius: '50%', objectFit: 'cover' }}
             />
-            <span style={{ fontSize: '.82rem', fontWeight: 600, color: 'var(--text)' }}>
+            <span className="nav-user-name" style={{ fontSize: '.82rem', fontWeight: 600, color: 'var(--text)', whiteSpace: 'nowrap' }}>
               {user.name || user.email}
             </span>
             <button
