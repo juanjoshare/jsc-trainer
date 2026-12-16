@@ -81,11 +81,15 @@ export default function Home({ pwaInstallPrompt, onInstallPwa }) {
     const items = [];
     for (const r of routines) {
       if (isRoutineScheduledOnDate(r, today)) {
-        items.push({ routine: r, dayLabel: t('Dash.Today') || 'Today', time: r.schedule?.timeOfDay || '' });
+        items.push({ routine: r, dayOffset: 0, dayLabel: t('Dash.Today') || 'Today', time: r.schedule?.timeOfDay || '' });
       } else if (isRoutineScheduledOnDate(r, tomorrow)) {
-        items.push({ routine: r, dayLabel: t('Dash.Tomorrow') || 'Tomorrow', time: r.schedule?.timeOfDay || '' });
+        items.push({ routine: r, dayOffset: 1, dayLabel: t('Dash.Tomorrow') || 'Tomorrow', time: r.schedule?.timeOfDay || '' });
       }
     }
+    items.sort((a, b) => {
+      if (a.dayOffset !== b.dayOffset) return a.dayOffset - b.dayOffset;
+      return (a.time || '99:99').localeCompare(b.time || '99:99');
+    });
     return items.slice(0, 4);
   }, [routines, t]);
 
@@ -145,10 +149,10 @@ export default function Home({ pwaInstallPrompt, onInstallPwa }) {
                 ? `/playback/lib:${starterPicks[0].id}`
                 : '/play-today'
             }
-            className="btn btn-glow btn-lg"
+            className="btn btn-glow btn-lg home-primary-cta"
           >
             <PlayIcon size={18} />
-            <span>
+            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {primaryRoutine
                 ? `${t('Dash.StartNow') || 'Start Workout'}: ${primaryRoutine.name}`
                 : isFirstRun && starterPicks[0]

@@ -101,10 +101,12 @@ export default function Tracking({ showToast }) {
     [calMonth, allSessions]
   );
 
+  const locale = config?.language === 'es' ? 'es-ES' : 'en-US';
+
   const groupedSessions = useMemo(() => {
     const groups = {};
     periodSessions.forEach((s) => {
-      const date = new Date(s.completedAt).toLocaleDateString(undefined, {
+      const date = new Date(s.completedAt).toLocaleDateString(locale, {
         weekday: 'long',
         month: 'long',
         day: 'numeric'
@@ -113,7 +115,7 @@ export default function Tracking({ showToast }) {
       groups[date].push(s);
     });
     return groups;
-  }, [periodSessions]);
+  }, [periodSessions, locale]);
 
   const handleConfirmDelete = async () => {
     if (!confirmDeleteId) return;
@@ -164,7 +166,7 @@ export default function Tracking({ showToast }) {
     { id: 'global', label: t('Tracking.PeriodGlobal') }
   ];
 
-  const monthTitle = new Date(calMonth.year, calMonth.month, 1).toLocaleDateString(undefined, {
+  const monthTitle = new Date(calMonth.year, calMonth.month, 1).toLocaleDateString(locale, {
     month: 'long',
     year: 'numeric'
   });

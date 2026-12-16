@@ -13,6 +13,7 @@ export default function LoginPage() {
     (typeof window !== 'undefined' && window.location.search.includes('devConfig=1'));
   const [showConfigId, setShowConfigId] = useState(!hasClientId);
   const [inputClientId, setInputClientId] = useState(googleClientId || '');
+  const [gsiReady, setGsiReady] = useState(() => Boolean(typeof window !== 'undefined' && window.google?.accounts?.id));
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
 
   useEffect(() => {
@@ -42,6 +43,7 @@ export default function LoginPage() {
               shape: 'pill'
             });
           }
+          setGsiReady(true);
           window.google.accounts.id.prompt();
         } catch (err) {
           console.warn("GSI Initialization Warning:", err);
@@ -154,7 +156,7 @@ export default function LoginPage() {
                 {authError}
               </div>
             )}
-            {!window.google?.accounts?.id && (
+            {!gsiReady && (
               <div style={{ fontSize: '.85rem', color: 'var(--text-3)' }}>Loading Google Sign-In...</div>
             )}
           </div>

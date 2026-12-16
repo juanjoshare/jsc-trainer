@@ -369,7 +369,9 @@ export default function ManageRoutines({ showToast }) {
                           </button>
                           <span>{r.name}</span>
                           {r.difficulty && (
-                            <span className="section-level-badge" style={{ textTransform: 'capitalize' }}>{r.difficulty}</span>
+                            <span className="section-level-badge" style={{ textTransform: 'capitalize' }}>
+                              {t(`Difficulty.${r.difficulty.charAt(0).toUpperCase()}${r.difficulty.slice(1)}`) || r.difficulty}
+                            </span>
                           )}
                         </div>
                         <div className="routine-row-meta">

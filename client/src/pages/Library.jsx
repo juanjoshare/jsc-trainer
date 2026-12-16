@@ -147,7 +147,9 @@ export default function Library({ showToast }) {
               <div className="play-card" key={r.id}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                   <div className="play-card-name">{r.icon} {r.name}</div>
-                  <span className="section-level-badge" style={{ textTransform: 'capitalize' }}>{r.difficulty}</span>
+                  <span className="section-level-badge" style={{ textTransform: 'capitalize' }}>
+                    {t(`Difficulty.${r.difficulty.charAt(0).toUpperCase()}${r.difficulty.slice(1)}`) || r.difficulty}
+                  </span>
                 </div>
                 <p style={{ fontSize: '.85rem', color: 'var(--text-2)', lineHeight: 1.4, margin: '4px 0 8px' }}>
                   {r.description}
