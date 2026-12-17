@@ -931,7 +931,7 @@ export default function CreateEditRoutine({ showToast }) {
       </div>
 
       {/* Primary Identity Row: Name + Activity */}
-      <div className="form-row" style={{ gridTemplateColumns: 'minmax(0, 1.5fr) minmax(0, 1fr)' }}>
+      <div className="editor-identity-row">
         <div className="form-group">
           <label className="form-label" htmlFor="routine-name">
             {t('CreateEdit.RoutineName')} *

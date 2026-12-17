@@ -301,11 +301,7 @@ export default function PlayToday() {
                       {cell.day}
                     </div>
                     {scheduled.slice(0, 2).map((r) => (
-                      <span
-                        key={r.id}
-                        className="month-cal-preview-label"
-                        style={{ display: 'block', color: 'var(--primary)', fontSize: '.7rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', width: '100%' }}
-                      >
+                      <span key={r.id} className="month-cal-preview-label">
                         {r.name}
                       </span>
                     ))}

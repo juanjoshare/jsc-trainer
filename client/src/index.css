@@ -2161,10 +2161,21 @@ textarea:focus-visible,
   border-radius: var(--radius);
 }
 
+.editor-identity-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  gap: 16px;
+}
+@media (max-width: 768px) {
+  .editor-identity-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* ── Mobile-friendly Monthly Calendar (PlayToday) ───────── */
 .month-cal-headers {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 4px;
   text-align: center;
   font-size: .76rem;
@@ -2174,11 +2185,13 @@ textarea:focus-visible,
 }
 .month-cal-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
 }
 .month-cal-cell {
+  min-width: 0;
   min-height: 68px;
+  overflow: hidden;
   padding: 6px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
@@ -2193,6 +2206,15 @@ textarea:focus-visible,
   cursor: pointer;
   transition: border-color var(--transition), background var(--transition);
 }
+.month-cal-preview-label {
+  display: block;
+  color: var(--primary);
+  font-size: .7rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: 100%;
+}
 .month-cal-cell:hover { border-color: var(--border-hover); }
 .month-cal-cell.has-items { background: var(--primary-dim); }
 .month-cal-cell.is-today { border-color: var(--success); }
@@ -2201,6 +2223,7 @@ textarea:focus-visible,
   display: flex;
   gap: 3px;
   flex-wrap: wrap;
+  justify-content: center;
   margin-top: auto;
 }
 .month-cal-dot {
@@ -2209,10 +2232,11 @@ textarea:focus-visible,
   border-radius: 50%;
   background: var(--primary);
 }
-@media (max-width: 540px) {
+@media (max-width: 640px) {
+  .month-cal-grid { gap: 4px; }
   .month-cal-cell {
-    min-height: 48px;
-    padding: 5px 4px;
+    min-height: 46px;
+    padding: 5px 2px;
     align-items: center;
     text-align: center;
   }
