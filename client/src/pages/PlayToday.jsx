@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { getRoutines, updateRoutine } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
 import { getRoutineStats, flattenRoutineItems } from '../utils/routineCalculations';
@@ -18,9 +18,14 @@ const DAY_ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 export default function PlayToday() {
   const { t, config } = useConfig();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [allRoutines, setAllRoutines] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [view, setView] = useState('today'); // 'today' | 'week' | 'month'
+  const rawView = searchParams.get('view');
+  const view = rawView === 'week' || rawView === 'month' ? rawView : 'today';
+  const setView = (nextView) => {
+    setSearchParams(nextView === 'today' ? {} : { view: nextView }, { replace: true });
+  };
   const [calMonth, setCalMonth] = useState(() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
@@ -159,7 +164,7 @@ export default function PlayToday() {
               <div className="play-card" key={r.id}>
                 <div className="play-card-name">{r.name}</div>
                 <div className="play-card-meta">
-                  {r.activity && <span style={{ color: 'var(--primary)', fontWeight: 600 }}>{r.activity}</span>}
+                  {r.activity && <span style={{ color: 'var(--primary-text)', fontWeight: 600 }}>{r.activity}</span>}
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     <ClockIcon size={13} /> {stats.formattedDuration}
                   </span>
@@ -210,7 +215,7 @@ export default function PlayToday() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           {weeklyPlan.map((day) => (
             <div key={day.dayKey} className="card" style={{ padding: 14 }}>
-              <div style={{ fontWeight: 700, textTransform: 'uppercase', fontSize: '.85rem', color: 'var(--primary)', marginBottom: 8 }}>
+              <div style={{ fontWeight: 700, textTransform: 'uppercase', fontSize: '.85rem', color: 'var(--primary-text)', marginBottom: 8 }}>
                 {t(`Common.Day_${day.dayKey}`) || day.dayKey}
               </div>
               {day.routines.length === 0 ? (
@@ -259,7 +264,7 @@ export default function PlayToday() {
               <button
                 type="button"
                 className="icon-btn"
-                aria-label="Previous month"
+                aria-label={t('Common.PrevMonth') || 'Previous month'}
                 onClick={() => setCalMonth((p) => { const d = new Date(p.year, p.month - 1, 1); return { year: d.getFullYear(), month: d.getMonth() }; })}
               >
                 <ChevronLeftIcon size={16} />
@@ -268,7 +273,7 @@ export default function PlayToday() {
               <button
                 type="button"
                 className="icon-btn"
-                aria-label="Next month"
+                aria-label={t('Common.NextMonth') || 'Next month'}
                 onClick={() => setCalMonth((p) => { const d = new Date(p.year, p.month + 1, 1); return { year: d.getFullYear(), month: d.getMonth() }; })}
               >
                 <ChevronRightIcon size={16} />
@@ -295,7 +300,7 @@ export default function PlayToday() {
                     className={`month-cal-cell${scheduled.length ? ' has-items' : ''}${isToday ? ' is-today' : ''}${isSelected ? ' is-selected' : ''}`}
                     onClick={() => setSelectedCalDateKey(cell.dateKey)}
                     aria-pressed={isSelected}
-                    aria-label={`${cell.dateKey}, ${scheduled.length} workouts`}
+                    aria-label={`${cell.dateKey}, ${t('Common.WorkoutsCount', { count: scheduled.length }) || `${scheduled.length} workouts`}`}
                   >
                     <div style={{ fontWeight: isToday || scheduled.length ? 700 : 500, color: isToday ? 'var(--success)' : 'inherit' }}>
                       {cell.day}

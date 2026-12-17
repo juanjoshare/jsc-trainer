@@ -383,23 +383,29 @@ export function ensureData() {
   const nowIso = new Date().toISOString();
 
   if (localStorage.getItem(routinesKey) === null) {
-    setLocal(routinesKey, [
-      {
-        id: uuidv4(),
-        name: 'Morning Stretch',
-        items: [
-          { id: uuidv4(), itemType: 'interval', duration: 30, unit: 'seconds', type: 'warmup', description: 'Arm circles', images: [] },
-          { id: uuidv4(), itemType: 'interval', duration: 60, unit: 'seconds', type: 'work', description: 'Forward fold hold', images: [] },
-          { id: uuidv4(), itemType: 'interval', duration: 30, unit: 'seconds', type: 'rest', description: 'Shake it out', images: [] },
-          { id: uuidv4(), itemType: 'interval', duration: 60, unit: 'seconds', type: 'work', description: 'Pigeon stretch each side', images: [] },
-          { id: uuidv4(), itemType: 'interval', duration: 20, unit: 'seconds', type: 'cooldown', description: 'Deep breaths', images: [] }
-        ],
-        schedule: { daysOfWeek: ['mon', 'wed', 'fri'], timeOfDay: '07:00' },
-        version: 1,
-        createdAt: nowIso,
-        updatedAt: nowIso
-      }
-    ]);
+    // Only seed a sample routine for unauthenticated guest sessions so logging in
+    // on a fresh browser/device never pushes a duplicate "Morning Stretch" to the server.
+    if (getAuthToken()) {
+      setLocal(routinesKey, []);
+    } else {
+      setLocal(routinesKey, [
+        {
+          id: 'seed_morning_stretch',
+          name: 'Morning Stretch',
+          items: [
+            { id: 'seed_ms_1', itemType: 'interval', duration: 30, unit: 'seconds', type: 'warmup', description: 'Arm circles', images: [] },
+            { id: 'seed_ms_2', itemType: 'interval', duration: 60, unit: 'seconds', type: 'work', description: 'Forward fold hold', images: [] },
+            { id: 'seed_ms_3', itemType: 'interval', duration: 30, unit: 'seconds', type: 'rest', description: 'Shake it out', images: [] },
+            { id: 'seed_ms_4', itemType: 'interval', duration: 60, unit: 'seconds', type: 'work', description: 'Pigeon stretch each side', images: [] },
+            { id: 'seed_ms_5', itemType: 'interval', duration: 20, unit: 'seconds', type: 'cooldown', description: 'Deep breaths', images: [] }
+          ],
+          schedule: { daysOfWeek: ['mon', 'wed', 'fri'], timeOfDay: '07:00' },
+          version: 1,
+          createdAt: nowIso,
+          updatedAt: nowIso
+        }
+      ]);
+    }
   }
   if (localStorage.getItem(configKey) === null) {
     setLocal(configKey, {

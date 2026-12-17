@@ -191,6 +191,11 @@ export default function App() {
   return (
     <>
       {!isPlaybackRoute && (
+        <a href="#main-content" className="skip-link">
+          {t('Nav.SkipToContent') || 'Skip to main content'}
+        </a>
+      )}
+      {!isPlaybackRoute && (
         <nav className="nav" aria-label="Primary navigation">
           <Link to="/" className="nav-brand" title={t('Hint.GoHome')}>
             <span className="brand-icon"><ZapIcon size={20} /></span>
@@ -202,7 +207,7 @@ export default function App() {
                 padding: '2px 7px',
                 borderRadius: '10px',
                 background: 'var(--primary-dim)',
-                color: 'var(--primary)',
+                color: 'var(--primary-text)',
                 fontWeight: 700,
                 marginLeft: 4,
                 whiteSpace: 'nowrap'
@@ -250,7 +255,7 @@ export default function App() {
                 onClick={() => setAccountMenuOpen((o) => !o)}
                 aria-expanded={accountMenuOpen}
                 aria-haspopup="menu"
-                aria-label={t('Nav.AccountMenu') || 'Account menu'}
+                aria-label={`${user.name?.split(' ')[0] || user.email} — ${t('Nav.AccountMenu') || 'Account menu'}`}
               >
                 <img
                   src={user.picture || `https://api.dicebear.com/7.x/bottts/svg?seed=${user.email}`}
@@ -323,7 +328,7 @@ export default function App() {
         </nav>
       )}
 
-      <main className={`main${isPlaybackRoute ? ' main-immersive' : ''}`}>
+      <main id="main-content" className={`main${isPlaybackRoute ? ' main-immersive' : ''}`}>
         {swWaitingReg && !isPlaybackRoute && (
           <div
             style={{

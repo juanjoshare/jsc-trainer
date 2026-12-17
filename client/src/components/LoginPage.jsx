@@ -113,7 +113,7 @@ export default function LoginPage() {
                 <span style={{ background: 'var(--primary)', color: '#fff', width: '24px', height: '24px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '.8rem', fontWeight: 700, flexShrink: 0, marginTop: '2px' }}>{step.n}</span>
                 <div style={{ fontSize: '.88rem', color: 'var(--text-2)', lineHeight: '1.5' }}>
                   {step.text}
-                  {step.link && <a href={step.link} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--primary)', fontWeight: 600 }}>{step.label}</a>}
+                  {step.link && <a href={step.link} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>{step.label}</a>}
                   {step.extra && (
                     <ul style={{ marginTop: '4px', paddingLeft: '16px' }}>
                       {step.extra.map(e => <li key={e} style={{ fontFamily: 'monospace', fontSize: '.82rem', color: 'var(--text)' }}>{e}</li>)}
@@ -147,7 +147,7 @@ export default function LoginPage() {
           <div style={{ position: 'relative', zIndex: 2, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '16px', margin: '20px 0' }}>
             <div ref={googleBtnRef} style={{ minHeight: '44px' }} />
             {authLoading && (
-              <div style={{ fontSize: '.88rem', color: 'var(--primary)', fontWeight: 600 }}>
+              <div style={{ fontSize: '.88rem', color: 'var(--primary-text)', fontWeight: 600 }}>
                 {t('Auth.Verifying') || 'Verifying session with server...'}
               </div>
             )}

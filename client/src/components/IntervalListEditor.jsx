@@ -75,7 +75,7 @@ function SortableStandaloneInterval({
           </span>
           <span className="interval-name">{durLabel}</span>
           {iv.repeatTarget && (
-            <span className="interval-image-badge" style={{ color: 'var(--primary)' }}>
+            <span className="interval-image-badge" style={{ color: 'var(--primary-text)' }}>
               🎯 {iv.repeatTarget}
             </span>
           )}

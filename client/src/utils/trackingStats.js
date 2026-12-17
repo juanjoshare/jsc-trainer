@@ -67,7 +67,7 @@ export function getStartOfLocalWeek(now = new Date()) {
   return d;
 }
 
-export function computeTrackingAnalytics(sessions = [], now = new Date()) {
+export function computeTrackingAnalytics(sessions = [], now = new Date(), locale = undefined) {
   const totalSessions = sessions.length;
   const totalDurationSec = sessions.reduce((sum, s) => sum + (Number(s.totalDurationSec) || 0), 0);
   const avgDurationSec = totalSessions > 0 ? Math.round(totalDurationSec / totalSessions) : 0;
@@ -149,7 +149,7 @@ export function computeTrackingAnalytics(sessions = [], now = new Date()) {
       return d >= start && d < end;
     });
     monthlyEvolution.push({
-      label: start.toLocaleDateString(undefined, { month: 'short' }),
+      label: start.toLocaleDateString(locale, { month: 'short' }),
       sessions: matching.length,
       minutes: Math.round(matching.reduce((acc, s) => acc + (Number(s.totalDurationSec) || 0), 0) / 60)
     });

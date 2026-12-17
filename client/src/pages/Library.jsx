@@ -7,7 +7,39 @@ import { getRoutineStats, flattenRoutineItems } from '../utils/routineCalculatio
 import { resolveUniqueRoutineName } from '../utils/routineTransfer';
 import AdBanner from '../components/AdBanner';
 import Modal from '../components/Modal';
-import { PlayIcon, EyeIcon, CopyIcon, ClockIcon, FolderIcon } from '../components/Icons';
+import {
+  PlayIcon,
+  EyeIcon,
+  CopyIcon,
+  ClockIcon,
+  FolderIcon,
+  BookIcon,
+  ZapIcon,
+  FlameIcon,
+  RepeatIcon,
+  RefreshIcon,
+  DumbbellIcon,
+  ActivityIcon,
+  WindIcon,
+  SunIcon,
+  SnowflakeIcon,
+  TargetIcon
+} from '../components/Icons';
+
+const CATEGORY_ICONS = {
+  hiit: ZapIcon,
+  tabata: FlameIcon,
+  emom: ClockIcon,
+  amrap: RepeatIcon,
+  circuit: RefreshIcon,
+  boxing: TargetIcon,
+  strength: DumbbellIcon,
+  cardio: ActivityIcon,
+  mobility: WindIcon,
+  stretching: WindIcon,
+  warmup: SunIcon,
+  cooldown: SnowflakeIcon
+};
 
 export default function Library({ showToast }) {
   const { t, config } = useConfig();
@@ -75,7 +107,10 @@ export default function Library({ showToast }) {
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1 className="page-title">📚 {t('Lib.Title') || 'Routine Library'}</h1>
+          <h1 className="page-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+            <BookIcon size={26} style={{ color: 'var(--primary-text)' }} />
+            <span>{t('Lib.Title') || 'Routine Library'}</span>
+          </h1>
           <p className="page-subtitle">
             {t('Lib.Subtitle') || 'Curated interval workouts ready to run or customize in your library'}
           </p>
@@ -91,41 +126,48 @@ export default function Library({ showToast }) {
         >
           {t('Common.All') || 'All'} ({LIBRARY_ROUTINES.length})
         </button>
-        {LIBRARY_CATEGORIES.map((cat) => (
-          <button
-            key={cat.id}
-            type="button"
-            className={`period-pill ${category === cat.id ? 'active' : ''}`}
-            onClick={() => setCategory(cat.id)}
-          >
-            {cat.icon} {t(cat.labelKey) || cat.defaultLabel}
-          </button>
-        ))}
+        {LIBRARY_CATEGORIES.map((cat) => {
+          const CatIcon = CATEGORY_ICONS[cat.id] || ZapIcon;
+          return (
+            <button
+              key={cat.id}
+              type="button"
+              className={`period-pill ${category === cat.id ? 'active' : ''}`}
+              onClick={() => setCategory(cat.id)}
+            >
+              <CatIcon size={14} />
+              <span>{t(cat.labelKey) || cat.defaultLabel}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Search & Filters */}
       <div className="card" style={{ marginBottom: 20, padding: 14 }}>
         <div className="library-filters-grid">
           <input
+            id="lib-search"
+            name="search"
             type="text"
             className="form-input"
-            placeholder={`🔍 ${t('Lib.SearchPlaceholder') || 'Search by name or description...'}`}
+            aria-label={t('Lib.SearchPlaceholder') || 'Search routines'}
+            placeholder={t('Lib.SearchPlaceholder') || 'Search by name or description...'}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
-          <select className="form-select" value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
+          <select id="lib-difficulty" name="difficulty" aria-label={t('CreateEdit.Difficulty') || 'Difficulty'} className="form-select" value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
             <option value="all">{t('Lib.AllLevels') || 'All Levels'}</option>
             <option value="beginner">{t('Difficulty.Beginner') || 'Beginner'}</option>
             <option value="intermediate">{t('Difficulty.Intermediate') || 'Intermediate'}</option>
             <option value="advanced">{t('Difficulty.Advanced') || 'Advanced'}</option>
           </select>
-          <select className="form-select" value={durationFilter} onChange={(e) => setDurationFilter(e.target.value)}>
+          <select id="lib-duration" name="duration" aria-label={t('Lib.AnyDuration') || 'Duration'} className="form-select" value={durationFilter} onChange={(e) => setDurationFilter(e.target.value)}>
             <option value="all">{t('Lib.AnyDuration') || 'Any Duration'}</option>
             <option value="short">&lt; 10 min</option>
             <option value="medium">10 – 25 min</option>
             <option value="long">&gt; 25 min</option>
           </select>
-          <select className="form-select" value={intervalTypeFilter} onChange={(e) => setIntervalTypeFilter(e.target.value)}>
+          <select id="lib-type" name="intervalType" aria-label={t('Lib.AllTypes') || 'Interval Type'} className="form-select" value={intervalTypeFilter} onChange={(e) => setIntervalTypeFilter(e.target.value)}>
             <option value="all">{t('Lib.AllTypes') || 'All Types'}</option>
             {(config?.intervalTypes || []).map((it) => (
               <option key={it.value} value={it.value}>{it.label}</option>
@@ -146,7 +188,13 @@ export default function Library({ showToast }) {
             return (
               <div className="play-card" key={r.id}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
-                  <div className="play-card-name">{r.icon} {r.name}</div>
+                  <div className="play-card-name" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    {(() => {
+                      const RIcon = CATEGORY_ICONS[r.category] || ZapIcon;
+                      return <RIcon size={17} style={{ color: 'var(--primary-text)' }} />;
+                    })()}
+                    <span>{r.name}</span>
+                  </div>
                   <span className="section-level-badge" style={{ textTransform: 'capitalize' }}>
                     {t(`Difficulty.${r.difficulty.charAt(0).toUpperCase()}${r.difficulty.slice(1)}`) || r.difficulty}
                   </span>
@@ -201,8 +249,8 @@ export default function Library({ showToast }) {
       {/* Preview Modal */}
       {previewRoutine && (
         <Modal
-          title={`${previewRoutine.icon} ${previewRoutine.name}`}
-          subtitle={`${previewRoutine.category.toUpperCase()} · ${previewRoutine.difficulty} · ${getRoutineStats(previewRoutine).formattedDuration}`}
+          title={previewRoutine.name}
+          subtitle={`${previewRoutine.category.toUpperCase()} · ${t(`Difficulty.${previewRoutine.difficulty.charAt(0).toUpperCase()}${previewRoutine.difficulty.slice(1)}`) || previewRoutine.difficulty} · ${getRoutineStats(previewRoutine).formattedDuration}`}
           size="md"
           onClose={() => setPreviewRoutine(null)}
           closeLabel={t('Common.Close') || 'Close'}
@@ -235,7 +283,7 @@ export default function Library({ showToast }) {
                   <span style={{ fontWeight: 600, fontSize: '.85rem' }}>
                     {idx + 1}. {iv.description || iv.type}
                   </span>
-                  <span style={{ fontSize: '.82rem', color: 'var(--primary)', fontWeight: 700 }}>
+                  <span style={{ fontSize: '.82rem', color: 'var(--primary-text)', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
                     {iv.unit === 'minutes' ? `${iv.duration}m` : `${iv.duration}s`}
                   </span>
                 </div>

@@ -133,7 +133,7 @@ export default function SectionTemplatePickerModal({
                         <div className="template-picker-card-title">
                           📁 {tpl.name}
                           {tpl.repetitions > 1 && (
-                            <span style={{ fontSize: '0.75rem', marginLeft: 6, color: 'var(--primary)' }}>
+                            <span style={{ fontSize: '0.75rem', marginLeft: 6, color: 'var(--primary-text)' }}>
                               🔁 {tpl.repetitions}×
                             </span>
                           )}
@@ -152,7 +152,7 @@ export default function SectionTemplatePickerModal({
                           <span
                             style={{
                               fontSize: '0.72rem',
-                              color: 'var(--danger)',
+                              color: 'var(--danger-text)',
                               background: 'rgba(239, 68, 68, 0.12)',
                               border: '1px solid rgba(239, 68, 68, 0.3)',
                               padding: '2px 6px',

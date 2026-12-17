@@ -83,7 +83,7 @@ function NestedSortableInterval({
           </span>
           <span className="interval-name">{durLabel}</span>
           {iv.repeatTarget && (
-            <span className="interval-image-badge" style={{ color: 'var(--primary)' }}>
+            <span className="interval-image-badge" style={{ color: 'var(--primary-text)' }}>
               {iv.repeatTarget}
             </span>
           )}
@@ -503,7 +503,7 @@ export default function SectionItemEditor({
           {subSectionCount === 0 && directIntervalCount === 0 && (
             <span className="collapsed-pill" style={{ opacity: 0.7 }}>Empty</span>
           )}
-          <span className="collapsed-pill" style={{ color: 'var(--primary)', fontWeight: 600 }}>{formattedTotal}</span>
+          <span className="collapsed-pill" style={{ color: 'var(--primary-text)', fontWeight: 600 }}>{formattedTotal}</span>
         </div>
       )}
 

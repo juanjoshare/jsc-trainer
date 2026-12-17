@@ -23,7 +23,8 @@ export default function AdBanner({ placement = 'dashboard' }) {
   }
 
   if (!hasProdAdSense) {
-    if (!cfg.testMode) return null;
+    const isProdBuild = typeof import.meta !== 'undefined' && Boolean(import.meta.env?.PROD);
+    if (!cfg.testMode || isProdBuild) return null;
     return (
       <aside
         aria-label="Advertisement slot"

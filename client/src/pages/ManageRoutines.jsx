@@ -42,7 +42,7 @@ import {
 const DAY_LABELS = { mon: 'Mon', tue: 'Tue', wed: 'Wed', thu: 'Thu', fri: 'Fri', sat: 'Sat', sun: 'Sun' };
 const DAY_ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
-function getNextOccurrence(schedule) {
+function getNextOccurrence(schedule, locale, t) {
   if (!schedule?.daysOfWeek?.length) return null;
   const now = new Date();
   const todayIdx = (now.getDay() + 6) % 7;
@@ -66,8 +66,13 @@ function getNextOccurrence(schedule) {
 
   const date = new Date(now);
   date.setDate(date.getDate() + diff);
-  const label = diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
-  return schedule.timeOfDay ? `${label} at ${schedule.timeOfDay}` : label;
+  const label =
+    diff === 0
+      ? (t('Dash.Today') || 'Today')
+      : diff === 1
+      ? (t('Dash.Tomorrow') || 'Tomorrow')
+      : new Intl.DateTimeFormat(locale, { weekday: 'short', month: 'short', day: 'numeric' }).format(date);
+  return schedule.timeOfDay ? `${label} ${t('Common.At') || 'at'} ${schedule.timeOfDay}` : label;
 }
 
 export default function ManageRoutines({ showToast }) {
@@ -76,6 +81,7 @@ export default function ManageRoutines({ showToast }) {
   const { t, config } = useConfig();
 
   const activeTab = searchParams.get('tab') === 'templates' ? 'templates' : 'routines';
+  const locale = config?.language === 'es' ? 'es-ES' : 'en-US';
 
   const [routines, setRoutines] = useState([]);
   const [templates, setTemplates] = useState([]);
@@ -342,14 +348,18 @@ export default function ManageRoutines({ showToast }) {
 
                 {filteredRoutines.map((r) => {
                   const isScheduled = r.schedule?.daysOfWeek?.length > 0;
-                  const nextOcc = isScheduled ? getNextOccurrence(r.schedule) : null;
+                  const nextOcc = isScheduled ? getNextOccurrence(r.schedule, locale, t) : null;
                   const stats = getRoutineStats(r);
+                  const secUnit = stats.sectionCount === 1 ? (t('Manage.SectionCountSingular') || 'section') : t('Manage.SectionCount');
+                  const ivUnit = stats.intervalCount === 1 ? (t('Manage.IntervalCountSingular') || 'interval') : t('Manage.IntervalCount');
                   return (
                     <div className="routine-row" key={r.id}>
                       <div className="routine-row-check">
                         <input
+                          id={`select-routine-${r.id}`}
+                          name={`selectRoutine_${r.id}`}
                           type="checkbox"
-                          aria-label={`Select ${r.name}`}
+                          aria-label={t('Common.SelectItem', { name: r.name }) || `Select ${r.name}`}
                           checked={selected.has(r.id)}
                           onChange={() => toggleSelect(r.id)}
                         />
@@ -375,12 +385,12 @@ export default function ManageRoutines({ showToast }) {
                           )}
                         </div>
                         <div className="routine-row-meta">
-                          {r.activity && <span style={{ color: 'var(--primary)', fontWeight: 500 }}>{r.activity}</span>}
-                          <span>{stats.formattedDuration}</span>
+                          {r.activity && <span style={{ color: 'var(--primary-text)', fontWeight: 600 }}>{r.activity}</span>}
+                          <span style={{ fontVariantNumeric: 'tabular-nums' }}>{stats.formattedDuration}</span>
                           {stats.sectionCount > 0 && (
-                            <span>{stats.sectionCount} {t('Manage.SectionCount')}</span>
+                            <span>{stats.sectionCount} {secUnit}</span>
                           )}
-                          <span>{stats.intervalCount} {t('Manage.IntervalCount')}</span>
+                          <span>{stats.intervalCount} {ivUnit}</span>
                           {isScheduled ? (
                             <>
                               <span>{r.schedule.daysOfWeek.map((d) => t(`Common.Day_${d}`) || DAY_LABELS[d]).join(', ')}</span>
@@ -392,7 +402,7 @@ export default function ManageRoutines({ showToast }) {
                         </div>
                       </div>
                       <div className="routine-row-actions">
-                        <button type="button" className="icon-btn" title={t('PlayToday.Start')} aria-label={`${t('PlayToday.Start')} ${r.name}`} onClick={() => navigate(`/playback/${r.id}`)}>
+                        <button type="button" className="icon-btn play-action" title={t('PlayToday.Start')} aria-label={`${t('PlayToday.Start')} ${r.name}`} onClick={() => navigate(`/playback/${r.id}`)}>
                           <PlayIcon size={15} />
                         </button>
                         <button type="button" className="icon-btn" title={t('Share.Title') || 'Share'} aria-label={`${t('Share.Title') || 'Share'} ${r.name}`} onClick={() => setShareTarget(r)}>
@@ -404,6 +414,7 @@ export default function ManageRoutines({ showToast }) {
                         <button type="button" className="icon-btn" title={t('Manage.Duplicate')} aria-label={`${t('Manage.Duplicate')} ${r.name}`} onClick={() => handleDuplicateRoutine(r.id)}>
                           <CopyIcon size={15} />
                         </button>
+                        <span className="routine-row-actions-divider" aria-hidden="true" />
                         <button
                           type="button"
                           className="icon-btn danger"

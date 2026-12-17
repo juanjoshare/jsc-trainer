@@ -113,7 +113,7 @@ export default function Home({ pwaInstallPrompt, onInstallPwa }) {
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
           <div>
-            <div style={{ fontSize: '.78rem', color: 'var(--primary)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.08em' }}>
+            <div style={{ fontSize: '.78rem', color: 'var(--primary-text)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.08em' }}>
               {t('Home.Badge')}
             </div>
             <h1 style={{ fontSize: 'clamp(1.4rem, 3.5vw, 2rem)', margin: '4px 0' }}>
@@ -244,7 +244,7 @@ export default function Home({ pwaInstallPrompt, onInstallPwa }) {
               <div className="stat-label">{t('Tracking.Streak')}</div>
             </div>
             <div className="stat-card">
-              <div className="stat-icon" style={{ color: 'var(--primary)' }}><CalendarIcon size={24} /></div>
+              <div className="stat-icon" style={{ color: 'var(--primary-text)' }}><CalendarIcon size={24} /></div>
               <div className="stat-value">{analytics.weekSessions}/{weekGoal}</div>
               <div className="stat-label">{t('Tracking.SessionsThisWeek') || 'This Week'} ({weekPct}%)</div>
             </div>
@@ -265,10 +265,10 @@ export default function Home({ pwaInstallPrompt, onInstallPwa }) {
             <div className="card">
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                 <h2 style={{ fontSize: '1.05rem', margin: 0, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                  <CalendarIcon size={18} style={{ color: 'var(--primary)' }} />
+                  <CalendarIcon size={18} style={{ color: 'var(--primary-text)' }} />
                   <span>{t('Dash.Upcoming') || 'Upcoming Workouts'}</span>
                 </h2>
-                <Link to="/play-today" style={{ fontSize: '.82rem', color: 'var(--primary)', fontWeight: 600 }}>
+                <Link to="/play-today" style={{ fontSize: '.82rem', color: 'var(--primary-text)', fontWeight: 600 }}>
                   {t('Dash.ViewAll') || 'View all'}
                 </Link>
               </div>
@@ -305,7 +305,7 @@ export default function Home({ pwaInstallPrompt, onInstallPwa }) {
                   <StarIcon size={18} filled style={{ color: 'var(--warn)' }} />
                   <span>{t('Dash.Favorites') || 'Favorite Routines'}</span>
                 </h2>
-                <Link to="/manage" style={{ fontSize: '.82rem', color: 'var(--primary)', fontWeight: 600 }}>
+                <Link to="/manage" style={{ fontSize: '.82rem', color: 'var(--primary-text)', fontWeight: 600 }}>
                   {t('Nav.Routines')}
                 </Link>
               </div>
@@ -341,10 +341,10 @@ export default function Home({ pwaInstallPrompt, onInstallPwa }) {
           <div className="card">
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
               <h2 style={{ fontSize: '1.05rem', margin: 0, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                <ZapIcon size={18} style={{ color: 'var(--primary)' }} />
+                <ZapIcon size={18} style={{ color: 'var(--primary-text)' }} />
                 <span>{t('Dash.RecentRoutines') || 'Recent & Quick Start'}</span>
               </h2>
-              <Link to="/manage" style={{ fontSize: '.82rem', color: 'var(--primary)', fontWeight: 600 }}>
+              <Link to="/manage" style={{ fontSize: '.82rem', color: 'var(--primary-text)', fontWeight: 600 }}>
                 {t('Home.ManageRoutines')}
               </Link>
             </div>

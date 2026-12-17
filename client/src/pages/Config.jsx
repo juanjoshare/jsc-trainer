@@ -18,7 +18,9 @@ import {
   LogoutIcon,
   RotateCcwIcon,
   PlusIcon,
-  CheckIcon
+  CheckIcon,
+  BellIcon,
+  MicIcon
 } from '../components/Icons';
 
 const ICON_PRESETS = ['⚡', '🔥', '💧', '🚶', '🌬️', '❄️', '⏳', '✨', '🥊', '🏃', '🏋️', '🧘'];
@@ -340,8 +342,10 @@ export default function Config({ showToast }) {
       {/* Language Card */}
       <div className="card" style={{ marginBottom: '2rem' }}>
         <div className="form-group" style={{ margin: 0 }}>
-          <label className="form-label">{t('Config.Language')}</label>
-          <select 
+          <label className="form-label" htmlFor="cfg-language">{t('Config.Language')}</label>
+          <select
+            id="cfg-language"
+            name="language"
             className="form-select"
             value={language}
             onChange={(e) => setLanguage(e.target.value)}
@@ -358,7 +362,7 @@ export default function Config({ showToast }) {
         <div className="form-row-3">
           <div className="form-group">
             <label className="form-label" htmlFor="cfg-prep">{t('Config.PrepTime') || 'Prep Countdown'}</label>
-            <select id="cfg-prep" className="form-select" value={prepTimeSec} onChange={(e) => setPrepTimeSec(Number(e.target.value))}>
+            <select id="cfg-prep" name="prepTimeSec" className="form-select" value={prepTimeSec} onChange={(e) => setPrepTimeSec(Number(e.target.value))}>
               <option value={0}>0s ({t('Config.Off') || 'Off'})</option>
               <option value={3}>3s</option>
               <option value={5}>5s</option>
@@ -367,7 +371,7 @@ export default function Config({ showToast }) {
           </div>
           <div className="form-group">
             <label className="form-label" htmlFor="cfg-warn">{t('Config.PreChangeWarn') || 'End-of-Interval Warning'}</label>
-            <select id="cfg-warn" className="form-select" value={preChangeWarningSec} onChange={(e) => setPreChangeWarningSec(Number(e.target.value))}>
+            <select id="cfg-warn" name="preChangeWarningSec" className="form-select" value={preChangeWarningSec} onChange={(e) => setPreChangeWarningSec(Number(e.target.value))}>
               <option value={0}>0s ({t('Config.Off') || 'Off'})</option>
               <option value={3}>3s</option>
               <option value={5}>5s</option>
@@ -376,7 +380,7 @@ export default function Config({ showToast }) {
           </div>
           <div className="form-group">
             <label className="form-label" htmlFor="cfg-timersize">{t('Config.TimerSize') || 'Timer Size'}</label>
-            <select id="cfg-timersize" className="form-select" value={timerSize} onChange={(e) => setTimerSize(e.target.value)}>
+            <select id="cfg-timersize" name="timerSize" className="form-select" value={timerSize} onChange={(e) => setTimerSize(e.target.value)}>
               <option value="standard">{t('Config.TimerStandard') || 'Standard'}</option>
               <option value="large">{t('Config.TimerLarge') || 'Large'}</option>
               <option value="xlarge">{t('Config.TimerXLarge') || 'Extra Large'}</option>
@@ -386,51 +390,85 @@ export default function Config({ showToast }) {
 
         <div className="form-row" style={{ marginTop: 8 }}>
           <div className="form-group">
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600 }}>
-              <input type="checkbox" checked={soundEnabled} onChange={(e) => setSoundEnabled(e.target.checked)} />
-              <span>🔔 {t('Config.SoundEnabled') || 'Sound Alerts'}</span>
+            <label htmlFor="cfg-sound-enabled" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600 }}>
+              <input id="cfg-sound-enabled" name="soundEnabled" type="checkbox" checked={soundEnabled} onChange={(e) => setSoundEnabled(e.target.checked)} />
+              <BellIcon size={16} style={{ color: 'var(--primary-text)' }} />
+              <span>{t('Config.SoundEnabled') || 'Sound Alerts'}</span>
             </label>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8 }}>
-              <input type="range" min={0} max={1} step={0.05} value={soundVolume} onChange={(e) => setSoundVolume(Number(e.target.value))} style={{ flex: 1, accentColor: 'var(--primary)' }} />
-              <span style={{ fontSize: '.82rem', width: 38 }}>{Math.round(soundVolume * 100)}%</span>
-              <button type="button" className="btn btn-ghost btn-xs" onClick={() => playSoundByKey('bell', soundVolume)}>🔊</button>
+              <input
+                id="cfg-sound-volume"
+                name="soundVolume"
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={soundVolume}
+                aria-label={`${t('Config.SoundEnabled') || 'Sound Alerts'} — ${t('Tools.Volume') || 'Volume'}`}
+                onChange={(e) => setSoundVolume(Number(e.target.value))}
+                style={{ flex: 1, accentColor: 'var(--primary)' }}
+              />
+              <span style={{ fontSize: '.82rem', width: 38, fontVariantNumeric: 'tabular-nums' }}>{Math.round(soundVolume * 100)}%</span>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label={t('Config.TestSound') || 'Test sound'}
+                title={t('Config.TestSound') || 'Test sound'}
+                onClick={() => playSoundByKey('bell', soundVolume)}
+              >
+                <VolumeIcon size={16} />
+              </button>
             </div>
           </div>
 
           <div className="form-group">
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600 }}>
-              <input type="checkbox" checked={voiceEnabled} onChange={(e) => setVoiceEnabled(e.target.checked)} />
-              <span>🗣️ {t('Config.VoiceEnabled') || 'Spoken Announcements'}</span>
+            <label htmlFor="cfg-voice-enabled" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontWeight: 600 }}>
+              <input id="cfg-voice-enabled" name="voiceEnabled" type="checkbox" checked={voiceEnabled} onChange={(e) => setVoiceEnabled(e.target.checked)} />
+              <MicIcon size={16} style={{ color: 'var(--primary-text)' }} />
+              <span>{t('Config.VoiceEnabled') || 'Spoken Announcements'}</span>
             </label>
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginTop: 8 }}>
-              <input type="range" min={0} max={1} step={0.05} value={voiceVolume} onChange={(e) => setVoiceVolume(Number(e.target.value))} style={{ flex: 1, accentColor: 'var(--primary)' }} />
-              <span style={{ fontSize: '.82rem', width: 38 }}>{Math.round(voiceVolume * 100)}%</span>
+              <input
+                id="cfg-voice-volume"
+                name="voiceVolume"
+                type="range"
+                min={0}
+                max={1}
+                step={0.05}
+                value={voiceVolume}
+                aria-label={`${t('Config.VoiceEnabled') || 'Spoken Announcements'} — ${t('Tools.Volume') || 'Volume'}`}
+                onChange={(e) => setVoiceVolume(Number(e.target.value))}
+                style={{ flex: 1, accentColor: 'var(--primary)' }}
+              />
+              <span style={{ fontSize: '.82rem', width: 38, fontVariantNumeric: 'tabular-nums' }}>{Math.round(voiceVolume * 100)}%</span>
               <button
                 type="button"
-                className="btn btn-ghost btn-xs"
+                className="icon-btn"
+                aria-label={t('Config.VoiceEnabled') || 'Test voice'}
+                title={t('Config.VoiceEnabled') || 'Test voice'}
                 onClick={() => speakText(language === 'es' ? 'Siguiente ejercicio: Sentadillas' : 'Next exercise: Squats', { language, volume: voiceVolume })}
               >
-                🗣️
+                <MicIcon size={16} />
               </button>
             </div>
           </div>
         </div>
 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, marginTop: 8 }}>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '.9rem' }}>
-            <input type="checkbox" checked={voiceTimeRemaining} onChange={(e) => setVoiceTimeRemaining(e.target.checked)} />
+          <label htmlFor="cfg-voice-remaining" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '.9rem' }}>
+            <input id="cfg-voice-remaining" name="voiceTimeRemaining" type="checkbox" checked={voiceTimeRemaining} onChange={(e) => setVoiceTimeRemaining(e.target.checked)} />
             <span>{t('Config.VoiceTimeRemaining') || 'Speak remaining time'}</span>
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '.9rem' }}>
-            <input type="checkbox" checked={vibrationEnabled} onChange={(e) => setVibrationEnabled(e.target.checked)} />
+          <label htmlFor="cfg-vibration" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '.9rem' }}>
+            <input id="cfg-vibration" name="vibrationEnabled" type="checkbox" checked={vibrationEnabled} onChange={(e) => setVibrationEnabled(e.target.checked)} />
             <span>{t('Config.Vibration') || 'Vibration'}</span>
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '.9rem' }}>
-            <input type="checkbox" checked={keepAwake} onChange={(e) => setKeepAwake(e.target.checked)} />
+          <label htmlFor="cfg-keep-awake" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '.9rem' }}>
+            <input id="cfg-keep-awake" name="keepAwake" type="checkbox" checked={keepAwake} onChange={(e) => setKeepAwake(e.target.checked)} />
             <span>{t('Config.KeepAwake') || 'Keep screen awake'}</span>
           </label>
-          <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '.9rem' }}>
-            <input type="checkbox" checked={confirmOnFinish} onChange={(e) => setConfirmOnFinish(e.target.checked)} />
+          <label htmlFor="cfg-confirm-finish" style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer', fontSize: '.9rem' }}>
+            <input id="cfg-confirm-finish" name="confirmOnFinish" type="checkbox" checked={confirmOnFinish} onChange={(e) => setConfirmOnFinish(e.target.checked)} />
             <span>{t('Config.ConfirmFinish') || 'Confirm before ending'}</span>
           </label>
         </div>
@@ -468,7 +506,7 @@ export default function Config({ showToast }) {
                   <span style={{ width: '16px', height: '16px', borderRadius: '50%', background: th.accent }} />
                   <span style={{ width: '16px', height: '16px', borderRadius: '50%', background: th.bg, border: '1px solid rgba(128,128,128,0.35)' }} />
                 </div>
-                <span style={{ fontSize: '.88rem', fontWeight: isSelected ? 700 : 500, color: isSelected ? 'var(--primary)' : 'var(--text)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <span style={{ fontSize: '.88rem', fontWeight: isSelected ? 700 : 500, color: isSelected ? 'var(--primary-text)' : 'var(--text)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   <span>{t(th.key)}</span>
                   {isSelected && <CheckIcon size={14} />}
                 </span>
@@ -498,11 +536,13 @@ export default function Config({ showToast }) {
               return (
                 <div key={index} className="routine-row" style={{ padding: '10px 16px' }}>
                   <div className="routine-row-info">
-                    <input 
-                      type="text" 
-                      className="form-input" 
-                      aria-label={t('Config.Activities')}
-                      value={name} 
+                    <input
+                      id={`cfg-activity-${index}`}
+                      name={`activity_${index}`}
+                      type="text"
+                      className="form-input"
+                      aria-label={`${t('Config.Activities')} ${index + 1}`}
+                      value={name}
                       onChange={(e) => handleUpdateActivity(index, e.target.value)}
                       placeholder={t('Config.ActivityPlaceholder')}
                     />
@@ -556,6 +596,9 @@ export default function Config({ showToast }) {
                 />
 
                 <select
+                  id={`cfg-type-icon-${index}`}
+                  name={`typeIcon_${index}`}
+                  aria-label={`${t('Config.TypeIcon') || 'Icon'} — ${type.label}`}
                   className="form-select"
                   value={type.icon || '✨'}
                   onChange={(e) => handleUpdateIntervalType(index, 'icon', e.target.value)}
@@ -569,6 +612,9 @@ export default function Config({ showToast }) {
 
                 <div className="routine-row-info" style={{ minWidth: '150px' }}>
                   <input
+                    id={`cfg-type-label-${index}`}
+                    name={`typeLabel_${index}`}
+                    aria-label={`${t('Config.IntervalTypes')} ${index + 1}`}
                     type="text"
                     className="form-input"
                     value={type.label}
@@ -576,6 +622,9 @@ export default function Config({ showToast }) {
                     onChange={(e) => handleUpdateIntervalType(index, 'label', e.target.value)}
                   />
                   <input
+                    id={`cfg-type-desc-${index}`}
+                    name={`typeDescription_${index}`}
+                    aria-label={`${t('Config.TypeDescriptionPlaceholder') || 'Description'} — ${type.label}`}
                     type="text"
                     className="form-input"
                     value={type.description || ''}
@@ -586,6 +635,9 @@ export default function Config({ showToast }) {
                 </div>
 
                 <select
+                  id={`cfg-type-visual-${index}`}
+                  name={`typeVisual_${index}`}
+                  aria-label={`${t('Config.VisualBehavior') || 'Visual effect'} — ${type.label}`}
                   className="form-select"
                   value={type.visualBehavior || 'standard'}
                   onChange={(e) => handleUpdateIntervalType(index, 'visualBehavior', e.target.value)}
@@ -599,6 +651,9 @@ export default function Config({ showToast }) {
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                   <select
+                    id={`cfg-type-sound-${index}`}
+                    name={`typeSound_${index}`}
+                    aria-label={`${t('Config.TransitionSound') || 'Transition sound'} — ${type.label}`}
                     className="form-select"
                     value={type.sound || 'bell'}
                     onChange={(e) => handleUpdateIntervalType(index, 'sound', e.target.value)}
@@ -642,7 +697,7 @@ export default function Config({ showToast }) {
       <div className="card" style={{ marginBottom: '2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14 }}>
         <div>
           <h2 style={{ fontSize: '1.1rem', marginBottom: 4, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-            <FolderIcon size={18} style={{ color: 'var(--primary)' }} />
+            <FolderIcon size={18} style={{ color: 'var(--primary-text)' }} />
             <span>{t('Config.SectionTemplates')}</span>
           </h2>
           <p style={{ fontSize: '.86rem', color: 'var(--text-2)', margin: 0 }}>
@@ -657,7 +712,10 @@ export default function Config({ showToast }) {
 
       {/* Account, Privacy & Product Insights */}
       <div className="card" style={{ marginBottom: '2rem' }}>
-        <h2 style={{ fontSize: '1.2rem', marginBottom: '1rem' }}>🛡️ {t('Config.AccountPrivacy') || 'Account, Privacy & Insights'}</h2>
+        <h2 style={{ fontSize: '1.2rem', marginBottom: '1rem', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <ShieldIcon size={20} style={{ color: 'var(--primary-text)' }} />
+          <span>{t('Config.AccountPrivacy') || 'Account, Privacy & Insights'}</span>
+        </h2>
         {user && (
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12, marginBottom: 16 }}>
             <div>
@@ -665,8 +723,14 @@ export default function Config({ showToast }) {
               <div style={{ fontSize: '.85rem', color: 'var(--text-3)' }}>{user.email}</div>
             </div>
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <Link to="/manage" className="btn btn-ghost btn-sm">💾 {t('Export.FullBackup') || 'Export / Backup'}</Link>
-              <Link to="/privacy" className="btn btn-ghost btn-sm">🛡️ {t('Privacy.Title') || 'Privacy Policy'}</Link>
+              <Link to="/manage" className="btn btn-ghost btn-sm">
+                <SaveIcon size={15} />
+                <span>{t('Export.FullBackup') || 'Export / Backup'}</span>
+              </Link>
+              <Link to="/privacy" className="btn btn-ghost btn-sm">
+                <ShieldIcon size={15} />
+                <span>{t('Privacy.Title') || 'Privacy Policy'}</span>
+              </Link>
               <button
                 type="button"
                 className="btn btn-ghost btn-sm"
@@ -675,9 +739,13 @@ export default function Config({ showToast }) {
                   if (!ok) showToast(t('Privacy.ConsentUnavailable') || 'Consent form uses certified CMP when configured.', 'success');
                 }}
               >
-                ⚙️ {t('Privacy.ManageConsent') || 'Ad Consent'}
+                <SettingsIcon size={15} />
+                <span>{t('Privacy.ManageConsent') || 'Ad Consent'}</span>
               </button>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={logout}>{t('Auth.Logout')}</button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={logout}>
+                <LogoutIcon size={15} />
+                <span>{t('Auth.Logout')}</span>
+              </button>
             </div>
           </div>
         )}
@@ -706,7 +774,8 @@ export default function Config({ showToast }) {
             {t('Privacy.DeleteAccountHint') || 'Permanently delete your account and all synchronized routines, templates, and history.'}
           </span>
           <button type="button" className="btn btn-danger btn-sm" onClick={() => setShowDeleteAccountModal(true)}>
-            🗑 {t('Privacy.DeleteAccountBtn') || 'Delete Account'}
+            <TrashIcon size={15} />
+            <span>{t('Privacy.DeleteAccountBtn') || 'Delete Account'}</span>
           </button>
         </div>
       </div>
@@ -762,6 +831,8 @@ export default function Config({ showToast }) {
               {t('Privacy.DeleteAccountConfirm') || 'Type DELETE to permanently erase your account and all data.'}
             </p>
             <input
+              id="cfg-delete-confirm"
+              name="deleteConfirm"
               type="text"
               className="form-input"
               aria-label="Type DELETE to confirm"

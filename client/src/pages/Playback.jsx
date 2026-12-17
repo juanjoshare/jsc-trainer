@@ -1599,7 +1599,7 @@ export default function Playback() {
           </div>
 
           {isLocked && (
-            <div style={{ marginTop: 10, fontSize: '.82rem', color: 'var(--primary)', fontWeight: 600 }}>
+            <div style={{ marginTop: 10, fontSize: '.82rem', color: 'var(--primary-text)', fontWeight: 600 }}>
               {t('Playback.LockedHint') || 'Controls locked against accidental taps. Tap Unlock above.'}
             </div>
           )}

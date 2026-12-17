@@ -184,7 +184,7 @@ export default function SharedRoutine({ showToast }) {
               <span style={{ fontSize: '.88rem', fontWeight: 600 }}>
                 {i + 1}. {iv.description || iv.type}
               </span>
-              <span style={{ fontSize: '.85rem', color: 'var(--primary)', fontWeight: 700 }}>
+              <span style={{ fontSize: '.85rem', color: 'var(--primary-text)', fontWeight: 700 }}>
                 {iv.unit === 'minutes' ? `${iv.duration}m` : `${iv.duration}s`}
               </span>
             </div>

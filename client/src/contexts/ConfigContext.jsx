@@ -68,6 +68,14 @@ export function normalizeIntervalTypes(rawTypes) {
 
 export const ConfigContext = createContext();
 
+const THEME_META_COLORS = {
+  obsidian: '#0a0a0f',
+  cyber: '#050814',
+  emerald: '#04120e',
+  sunset: '#140914',
+  light: '#f8fafc'
+};
+
 export function ConfigProvider({ children }) {
   const [config, setConfig] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -139,6 +147,10 @@ export function ConfigProvider({ children }) {
   useEffect(() => {
     if (config?.theme) {
       document.documentElement.setAttribute('data-theme', config.theme);
+      const metaTheme = document.querySelector('meta[name="theme-color"]');
+      if (metaTheme) {
+        metaTheme.setAttribute('content', THEME_META_COLORS[config.theme] || '#0a0a0f');
+      }
     }
     if (config?.language) {
       document.documentElement.lang = config.language;

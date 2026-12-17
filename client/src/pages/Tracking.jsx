@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { getSessions, deleteSession } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
 import {
@@ -24,7 +25,12 @@ import {
   EditIcon,
   CheckIcon,
   TrashIcon,
-  CloseIcon
+  CloseIcon,
+  TargetIcon,
+  TrendingUpIcon,
+  CalendarIcon,
+  TrophyIcon,
+  ZapIcon
 } from '../components/Icons';
 
 function formatDuration(sec) {
@@ -40,9 +46,15 @@ const GOAL_DAYS = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
 
 export default function Tracking({ showToast }) {
   const { t, config, saveConfig } = useConfig();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [allSessions, setAllSessions] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [period, setPeriod] = useState('global');
+  const validPeriods = ['day', 'week', 'month', 'year', 'last7', 'global'];
+  const rawPeriod = searchParams.get('period');
+  const period = validPeriods.includes(rawPeriod) ? rawPeriod : 'global';
+  const setPeriod = (nextPeriod) => {
+    setSearchParams(nextPeriod === 'global' ? {} : { period: nextPeriod }, { replace: true });
+  };
   const [calMonth, setCalMonth] = useState(() => {
     const now = new Date();
     return { year: now.getFullYear(), month: now.getMonth() };
@@ -93,15 +105,14 @@ export default function Tracking({ showToast }) {
     });
   }, [allSessions, period, selectedDayKey]);
 
-  const analytics = useMemo(() => computeTrackingAnalytics(allSessions), [allSessions]);
-  const periodStats = useMemo(() => computeTrackingAnalytics(periodSessions), [periodSessions]);
+  const locale = config?.language === 'es' ? 'es-ES' : 'en-US';
+  const analytics = useMemo(() => computeTrackingAnalytics(allSessions, new Date(), locale), [allSessions, locale]);
+  const periodStats = useMemo(() => computeTrackingAnalytics(periodSessions, new Date(), locale), [periodSessions, locale]);
 
   const calendarCells = useMemo(
     () => buildMonthCalendarCells(calMonth.year, calMonth.month, allSessions),
     [calMonth, allSessions]
   );
-
-  const locale = config?.language === 'es' ? 'es-ES' : 'en-US';
 
   const groupedSessions = useMemo(() => {
     const groups = {};
@@ -212,8 +223,10 @@ export default function Tracking({ showToast }) {
           </button>
         ))}
         {selectedDayKey && (
-          <button className="period-pill active" onClick={() => setSelectedDayKey(null)}>
-            📅 {selectedDayKey} ✕
+          <button type="button" className="period-pill active" onClick={() => setSelectedDayKey(null)}>
+            <CalendarIcon size={14} />
+            <span>{selectedDayKey}</span>
+            <CloseIcon size={13} />
           </button>
         )}
       </div>
@@ -231,7 +244,7 @@ export default function Tracking({ showToast }) {
           <div className="stat-label">{t('Tracking.TotalTime')}</div>
         </div>
         <div className="stat-card">
-          <div className="stat-icon" style={{ color: 'var(--primary)' }}><ChartIcon size={24} /></div>
+          <div className="stat-icon" style={{ color: 'var(--primary-text)' }}><ChartIcon size={24} /></div>
           <div className="stat-value">{formatDuration(periodStats.avgDurationSec)}</div>
           <div className="stat-label">{t('Tracking.AvgDuration')}</div>
         </div>
@@ -253,9 +266,19 @@ export default function Tracking({ showToast }) {
       {/* Weekly Goals Card */}
       <div className="card" style={{ marginBottom: 20 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, flexWrap: 'wrap', gap: 8 }}>
-          <h2 style={{ fontSize: '1.1rem', margin: 0 }}>🎯 {t('Tracking.WeeklyGoals') || 'Weekly Goals'}</h2>
-          <button type="button" className="btn btn-ghost btn-xs" onClick={() => setEditingGoals((e) => !e)}>
-            {editingGoals ? t('CreateEdit.Cancel') : `✏️ ${t('Tracking.EditGoals') || 'Customize'}`}
+          <h2 style={{ fontSize: '1.1rem', margin: 0, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <TargetIcon size={18} style={{ color: 'var(--primary-text)' }} />
+            <span>{t('Tracking.WeeklyGoals') || 'Weekly Goals'}</span>
+          </h2>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditingGoals((e) => !e)}>
+            {editingGoals ? (
+              <span>{t('CreateEdit.Cancel')}</span>
+            ) : (
+              <>
+                <EditIcon size={14} />
+                <span>{t('Tracking.EditGoals') || 'Customize'}</span>
+              </>
+            )}
           </button>
         </div>
 
@@ -263,16 +286,16 @@ export default function Tracking({ showToast }) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div className="form-row">
               <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label">{t('Tracking.SessionsPerWeek') || 'Sessions / week'}</label>
-                <input type="number" min={1} max={21} className="form-input" value={sessionGoal} onChange={(e) => setSessionGoal(e.target.value)} />
+                <label className="form-label" htmlFor="goal-sessions">{t('Tracking.SessionsPerWeek') || 'Sessions / week'}</label>
+                <input id="goal-sessions" name="weeklySessionGoal" type="number" min={1} max={21} className="form-input" value={sessionGoal} onChange={(e) => setSessionGoal(e.target.value)} />
               </div>
               <div className="form-group" style={{ marginBottom: 0 }}>
-                <label className="form-label">{t('Tracking.MinutesPerWeek') || 'Minutes / week'}</label>
-                <input type="number" min={5} max={2000} className="form-input" value={minutesGoal} onChange={(e) => setMinutesGoal(e.target.value)} />
+                <label className="form-label" htmlFor="goal-minutes">{t('Tracking.MinutesPerWeek') || 'Minutes / week'}</label>
+                <input id="goal-minutes" name="weeklyMinutesGoal" type="number" min={5} max={2000} className="form-input" value={minutesGoal} onChange={(e) => setMinutesGoal(e.target.value)} />
               </div>
             </div>
             <div>
-              <label className="form-label">{t('Tracking.TargetDays') || 'Target Training Days'}</label>
+              <span className="form-label" style={{ display: 'block', marginBottom: 6 }}>{t('Tracking.TargetDays') || 'Target Training Days'}</span>
               <div className="day-picker">
                 {GOAL_DAYS.map((d) => (
                   <button
@@ -289,7 +312,8 @@ export default function Tracking({ showToast }) {
             </div>
             <div>
               <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveGoals}>
-                ✓ {t('Config.Save')}
+                <CheckIcon size={15} />
+                <span>{t('Config.Save')}</span>
               </button>
             </div>
           </div>
@@ -327,11 +351,11 @@ export default function Tracking({ showToast }) {
         {/* Monthly Activity Calendar */}
         <div className="card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <button type="button" className="icon-btn" aria-label="Previous month" onClick={() => shiftMonth(-1)}>
+            <button type="button" className="icon-btn" aria-label={t('Common.PrevMonth') || 'Previous month'} onClick={() => shiftMonth(-1)}>
               <ChevronLeftIcon size={16} />
             </button>
             <strong style={{ textTransform: 'capitalize' }}>{monthTitle}</strong>
-            <button type="button" className="icon-btn" aria-label="Next month" onClick={() => shiftMonth(1)}>
+            <button type="button" className="icon-btn" aria-label={t('Common.NextMonth') || 'Next month'} onClick={() => shiftMonth(1)}>
               <ChevronRightIcon size={16} />
             </button>
           </div>
@@ -348,7 +372,11 @@ export default function Tracking({ showToast }) {
                   key={cell.dateKey}
                   type="button"
                   onClick={() => setSelectedDayKey(isSelected ? null : cell.dateKey)}
-                  title={active ? `${cell.count} session(s) · ${formatDuration(cell.totalSec)}` : cell.dateKey}
+                  title={
+                    active
+                      ? `${cell.count} ${cell.count === 1 ? (t('Common.SessionSingular') || 'session') : (t('Common.SessionPlural') || 'sessions')} · ${formatDuration(cell.totalSec)}`
+                      : cell.dateKey
+                  }
                   style={{
                     padding: '6px 2px',
                     borderRadius: 8,
@@ -363,7 +391,7 @@ export default function Tracking({ showToast }) {
                   }}
                 >
                   <span style={{ fontWeight: active ? 700 : 400 }}>{cell.day}</span>
-                  <span style={{ fontSize: '.65rem', color: 'var(--primary)', minHeight: 12 }}>
+                  <span style={{ fontSize: '.65rem', color: 'var(--primary-text)', minHeight: 12 }}>
                     {active ? `${cell.count}×` : ''}
                   </span>
                 </button>
@@ -375,11 +403,14 @@ export default function Tracking({ showToast }) {
         {/* Weekly & Monthly Evolution */}
         <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           <div>
-            <h3 style={{ fontSize: '.98rem', marginBottom: 8 }}>📈 {t('Tracking.WeeklyEvolution') || 'Weekly Evolution (min)'}</h3>
+            <h3 style={{ fontSize: '.98rem', marginBottom: 8, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <TrendingUpIcon size={16} style={{ color: 'var(--primary-text)' }} />
+              <span>{t('Tracking.WeeklyEvolution') || 'Weekly Evolution (min)'}</span>
+            </h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 8, alignItems: 'end', height: 90 }}>
               {analytics.weeklyEvolution.map((w, i) => (
                 <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end' }}>
-                  <span style={{ fontSize: '.68rem', color: 'var(--text-3)' }}>{w.minutes}m</span>
+                  <span style={{ fontSize: '.68rem', color: 'var(--text-3)', fontVariantNumeric: 'tabular-nums' }}>{w.minutes}m</span>
                   <div style={{ width: '100%', maxWidth: 26, height: `${Math.max(4, Math.round((w.minutes / maxWeeklyBar) * 58))}px`, background: 'var(--primary)', borderRadius: 6 }} />
                   <span style={{ fontSize: '.66rem', color: 'var(--text-3)', marginTop: 4 }}>{w.label}</span>
                 </div>
@@ -388,13 +419,16 @@ export default function Tracking({ showToast }) {
           </div>
 
           <div>
-            <h3 style={{ fontSize: '.98rem', marginBottom: 8 }}>🗓️ {t('Tracking.MonthlyEvolution') || 'Monthly Evolution (min)'}</h3>
+            <h3 style={{ fontSize: '.98rem', marginBottom: 8, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <CalendarIcon size={16} style={{ color: 'var(--primary-text)' }} />
+              <span>{t('Tracking.MonthlyEvolution') || 'Monthly Evolution (min)'}</span>
+            </h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 8, alignItems: 'end', height: 90 }}>
               {analytics.monthlyEvolution.map((m, i) => (
                 <div key={i} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', height: '100%', justifyContent: 'flex-end' }}>
-                  <span style={{ fontSize: '.68rem', color: 'var(--text-3)' }}>{m.minutes}m</span>
+                  <span style={{ fontSize: '.68rem', color: 'var(--text-3)', fontVariantNumeric: 'tabular-nums' }}>{m.minutes}m</span>
                   <div style={{ width: '100%', maxWidth: 26, height: `${Math.max(4, Math.round((m.minutes / maxMonthlyBar) * 58))}px`, background: 'var(--accent, #2dd4bf)', borderRadius: 6 }} />
-                  <span style={{ fontSize: '.66rem', color: 'var(--text-3)', marginTop: 4 }}>{m.label}</span>
+                  <span style={{ fontSize: '.66rem', color: 'var(--text-3)', marginTop: 4, textTransform: 'capitalize' }}>{m.label}</span>
                 </div>
               ))}
             </div>
@@ -406,24 +440,30 @@ export default function Tracking({ showToast }) {
       {(analytics.topRoutines.length > 0 || analytics.topActivities.length > 0) && (
         <div className="form-row" style={{ gap: 16, marginBottom: 20 }}>
           <div className="card">
-            <h3 style={{ fontSize: '.98rem', marginBottom: 10 }}>🏆 {t('Tracking.TopRoutines') || 'Most Used Routines'}</h3>
+            <h3 style={{ fontSize: '.98rem', marginBottom: 10, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <TrophyIcon size={16} style={{ color: 'var(--warn)' }} />
+              <span>{t('Tracking.TopRoutines') || 'Most Used Routines'}</span>
+            </h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {analytics.topRoutines.map((r) => (
                 <div key={r.name} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '.86rem' }}>
                   <span>{r.name}</span>
-                  <strong style={{ color: 'var(--primary)' }}>{r.count}×</strong>
+                  <strong style={{ color: 'var(--primary-text)', fontVariantNumeric: 'tabular-nums' }}>{r.count}×</strong>
                 </div>
               ))}
             </div>
           </div>
 
           <div className="card">
-            <h3 style={{ fontSize: '.98rem', marginBottom: 10 }}>⚡ {t('Tracking.TimeByActivity') || 'Time by Category / Activity'}</h3>
+            <h3 style={{ fontSize: '.98rem', marginBottom: 10, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <ZapIcon size={16} style={{ color: 'var(--primary-text)' }} />
+              <span>{t('Tracking.TimeByActivity') || 'Time by Category / Activity'}</span>
+            </h3>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {analytics.topActivities.map((a) => (
                 <div key={a.name} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '.86rem' }}>
                   <span style={{ textTransform: 'capitalize' }}>{a.name}</span>
-                  <strong style={{ color: 'var(--primary)' }}>{formatDuration(a.durationSec)} ({a.count})</strong>
+                  <strong style={{ color: 'var(--primary-text)', fontVariantNumeric: 'tabular-nums' }}>{formatDuration(a.durationSec)} ({a.count})</strong>
                 </div>
               ))}
             </div>
@@ -460,7 +500,7 @@ export default function Tracking({ showToast }) {
                     )}
                   </div>
                   <div className="session-meta">
-                    {s.activity && <span style={{ color: 'var(--primary)', fontWeight: 500 }}>{s.activity}</span>}
+                    {s.activity && <span style={{ color: 'var(--primary-text)', fontWeight: 500 }}>{s.activity}</span>}
                     <span>{s.completedIntervals ?? s.intervalCount} {t('Tracking.Intervals')}</span>
                     {s.skippedIntervals > 0 && <span>({s.skippedIntervals} {t('Playback.Skipped') || 'skipped'})</span>}
                     <span>{formatDuration(s.totalDurationSec)}</span>
