@@ -3,7 +3,10 @@ import { useConfig } from '../contexts/ConfigContext';
 import { compressImageFile, formatFileSize } from '../utils/imageCompressor';
 import { SOUND_OPTIONS } from '../sounds';
 import { normalizeIntervalTools } from '../utils/intervalTools';
+import { normalizeIntervalLinks, normalizeIntervalAttachments } from '../utils/intervalMedia';
 import IntervalToolsConfigurator from './IntervalToolsConfigurator';
+import IntervalMediaConfigurator from './IntervalMediaConfigurator';
+import EmbeddedMediaModal from './EmbeddedMediaModal';
 import Modal from './Modal';
 import { ChevronDownIcon, ImageIcon, RotateCcwIcon, SlidersIcon, TrashIcon, UploadIcon } from './Icons';
 
@@ -39,7 +42,10 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
   );
   const [repeatTarget, setRepeatTarget] = useState(interval?.repeatTarget || '');
   const [images, setImages] = useState(Array.isArray(interval?.images) ? interval.images : []);
+  const [links, setLinks] = useState(() => normalizeIntervalLinks(interval?.links));
+  const [attachments, setAttachments] = useState(() => normalizeIntervalAttachments(interval?.attachments));
   const [tools, setTools] = useState(() => normalizeIntervalTools(interval?.tools));
+  const [previewMedia, setPreviewMedia] = useState(null);
   const [compressing, setCompressing] = useState(false);
   const [error, setError] = useState('');
 
@@ -115,6 +121,8 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
       countdownSec: countdownSec !== '' ? Number(countdownSec) : null,
       repeatTarget: repeatTarget.trim(),
       images: images.slice(0, MAX_IMAGES),
+      links: normalizeIntervalLinks(links),
+      attachments: normalizeIntervalAttachments(attachments),
       tools: normalizeIntervalTools(tools)
     });
   };
@@ -127,8 +135,9 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
   };
 
   return (
-    <Modal
-      title={isEdit ? t('IntervalModal.HeaderEdit') : t('IntervalModal.HeaderAdd')}
+    <>
+      <Modal
+        title={isEdit ? t('IntervalModal.HeaderEdit') : t('IntervalModal.HeaderAdd')}
       size="md"
       onClose={onClose}
       closeLabel={t('Common.Close') || 'Close'}
@@ -339,7 +348,13 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
                   <div className="interval-image-strip">
                     {images.map((img, idx) => (
                       <div key={img.id || idx} className="interval-image-thumb-card">
-                        <img src={img.dataUrl} alt={img.name || `Image ${idx + 1}`} className="interval-image-thumb-img" />
+                        <img
+                          src={img.dataUrl}
+                          alt={img.name || `Image ${idx + 1}`}
+                          className="interval-image-thumb-img"
+                          style={{ cursor: 'pointer' }}
+                          onClick={() => setPreviewMedia({ kind: 'image', item: img })}
+                        />
                         <div className="interval-image-thumb-overlay">
                           <span className="interval-image-size-tag">{formatFileSize(img.sizeBytes)}</span>
                           <button
@@ -379,11 +394,28 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
           )}
         </div>
 
+        {/* Links, Videos & Attached Files */}
+        <IntervalMediaConfigurator
+          links={links}
+          attachments={attachments}
+          onChangeLinks={setLinks}
+          onChangeAttachments={setAttachments}
+          onPreviewMedia={setPreviewMedia}
+        />
+
         {/* Optional Interval Tools */}
         <IntervalToolsConfigurator tools={tools} onChange={setTools} />
 
         {error && <p className="form-error" role="alert" style={{ marginBottom: 8 }}>{error}</p>}
       </div>
     </Modal>
+
+    {previewMedia && (
+      <EmbeddedMediaModal
+        media={previewMedia}
+        onClose={() => setPreviewMedia(null)}
+      />
+    )}
+    </>
   );
 }

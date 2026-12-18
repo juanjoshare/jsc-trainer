@@ -18,6 +18,7 @@ import { CSS } from '@dnd-kit/utilities';
 import { useConfig } from '../contexts/ConfigContext';
 import { calculateSectionDuration, formatDuration } from '../utils/routineCalculations';
 import { getIntervalToolBadges } from '../utils/intervalTools';
+import IntervalResourceChips from './IntervalResourceChips';
 import {
   GripIcon,
   EditIcon,
@@ -39,7 +40,8 @@ function NestedSortableInterval({
   path,
   onEdit,
   onDelete,
-  onDuplicate
+  onDuplicate,
+  onOpenMedia
 }) {
   const { config, t } = useConfig();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: iv.id });
@@ -104,6 +106,7 @@ function NestedSortableInterval({
         </div>
         {iv.description && <div className="interval-desc">{iv.description}</div>}
         {iv.notes && <div className="interval-desc" style={{ opacity: 0.85, fontSize: '.78rem' }}>{iv.notes}</div>}
+        <IntervalResourceChips interval={iv} onOpenMedia={onOpenMedia} compact />
       </div>
       <div className="interval-actions">
         <button
@@ -155,6 +158,7 @@ export default function SectionItemEditor({
   onEditInterval,
   onDeleteInterval,
   onDuplicateInterval,
+  onOpenMedia,
   onReorder,
   onReorderAtPath
 }) {
@@ -552,6 +556,7 @@ export default function SectionItemEditor({
                           onEditInterval={onEditInterval}
                           onDeleteInterval={onDeleteInterval}
                           onDuplicateInterval={onDuplicateInterval}
+                          onOpenMedia={onOpenMedia}
                           onReorder={onReorder}
                           onReorderAtPath={onReorderAtPath}
                         />
@@ -567,6 +572,7 @@ export default function SectionItemEditor({
                         onEdit={onEditInterval}
                         onDelete={onDeleteInterval}
                         onDuplicate={onDuplicateInterval}
+                        onOpenMedia={onOpenMedia}
                       />
                     );
                   })}

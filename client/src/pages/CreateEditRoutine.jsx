@@ -30,6 +30,12 @@ import {
   buildTemplatePayloadFromSection
 } from '../utils/templateLinking';
 import { cloneIntervalToolsFreshIds, normalizeIntervalTools } from '../utils/intervalTools';
+import {
+  cloneIntervalLinksFreshIds,
+  cloneIntervalAttachmentsFreshIds,
+  normalizeIntervalLinks,
+  normalizeIntervalAttachments
+} from '../utils/intervalMedia';
 import { exportRoutineToCSV, parseRoutineFromCSV } from '../utils/csvRoutineHelper';
 import { compressImageFile } from '../utils/imageCompressor';
 import Modal from '../components/Modal';
@@ -67,6 +73,8 @@ function cloneSubtreeWithNewIds(item) {
     ...item,
     id: createId(),
     images: Array.isArray(item.images) ? item.images.map((img) => ({ ...img, id: createId() })) : [],
+    links: cloneIntervalLinksFreshIds(item.links || []),
+    attachments: cloneIntervalAttachmentsFreshIds(item.attachments || []),
     tools: cloneIntervalToolsFreshIds(item.tools || [])
   };
 }
@@ -276,6 +284,8 @@ export default function CreateEditRoutine({ showToast }) {
       type: iv.type || 'work',
       description: iv.description || '',
       images: Array.isArray(iv.images) ? iv.images : [],
+      links: normalizeIntervalLinks(iv.links),
+      attachments: normalizeIntervalAttachments(iv.attachments),
       tools: normalizeIntervalTools(iv.tools)
     };
 
@@ -347,6 +357,8 @@ export default function CreateEditRoutine({ showToast }) {
           ...src,
           id: createId(),
           images: Array.isArray(src.images) ? src.images.map((img) => ({ ...img, id: createId() })) : [],
+          links: cloneIntervalLinksFreshIds(src.links || []),
+          attachments: cloneIntervalAttachmentsFreshIds(src.attachments || []),
           tools: cloneIntervalToolsFreshIds(src.tools || [])
         };
         container.splice(intervalIdx + 1, 0, clone);

@@ -41,6 +41,9 @@ import {
 } from '../utils/nativePlatform';
 import { adsService } from '../services/adsService';
 import { trackProductEvent, ANALYTICS_EVENTS } from '../services/analyticsService';
+import { getAutoOpenMediaItem } from '../utils/intervalMedia';
+import EmbeddedMediaModal from '../components/EmbeddedMediaModal';
+import IntervalResourceChips from '../components/IntervalResourceChips';
 import Modal from '../components/Modal';
 import {
   ArrowLeftIcon,
@@ -101,7 +104,7 @@ export default function Playback() {
   const [volume, setVolume] = useState(() => config?.soundVolume ?? 0.8);
   const [isLocked, setIsLocked] = useState(false);
   const [showEndConfirm, setShowEndConfirm] = useState(false);
-  const [activeLightboxImg, setActiveLightboxImg] = useState(null);
+  const [activeEmbeddedMedia, setActiveEmbeddedMedia] = useState(null);
   const [flash, setFlash] = useState(null);
   const [startedAtIso, setStartedAtIso] = useState(null);
   const [completedAtIso, setCompletedAtIso] = useState(null);
@@ -117,6 +120,8 @@ export default function Playback() {
   const lastPhaseMarkerRef = useRef(null);
   const repCountsRef = useRef({});
   repCountsRef.current = repCountsByIdx;
+  const mediaAutoOpenedRef = useRef(false);
+  const lastAutoOpenKeyRef = useRef(null);
 
   const effectiveSoundVol = muted || config?.soundEnabled === false ? 0 : volume;
   const effectiveVoiceVol = muted || !config?.voiceEnabled ? 0 : config?.voiceVolume ?? volume;
@@ -495,6 +500,7 @@ export default function Playback() {
   }, [config?.keepAwake]);
 
   const handleRestartInterval = () => {
+    lastAutoOpenKeyRef.current = null;
     const next = restartCurrentInterval(timerStateRef.current, Date.now());
     timerStateRef.current = next;
     setTimerState(next);
@@ -538,6 +544,9 @@ export default function Playback() {
     setReactionPrompt(null);
     setRepCountsByIdx({});
     lastPhaseMarkerRef.current = null;
+    mediaAutoOpenedRef.current = false;
+    lastAutoOpenKeyRef.current = null;
+    setActiveEmbeddedMedia(null);
     stopSpeaking();
     releaseWakeLock();
     clearMediaSession();
@@ -650,6 +659,33 @@ export default function Playback() {
     ? clampBpm(bpmOverrides[timerState.currentIdx] ?? activeMetronome.config.bpm)
     : null;
 
+  // Auto-open configured link/file when an interval starts (and auto-close when leaving it)
+  useEffect(() => {
+    if (timerState.status === TIMER_STATUS.IDLE || timerState.status === TIMER_STATUS.DONE) {
+      lastAutoOpenKeyRef.current = null;
+      mediaAutoOpenedRef.current = false;
+      setActiveEmbeddedMedia(null);
+      return;
+    }
+
+    if (timerState.status !== TIMER_STATUS.RUNNING || !current) {
+      return;
+    }
+
+    const key = `${timerState.currentIdx}`;
+    if (lastAutoOpenKeyRef.current !== key) {
+      lastAutoOpenKeyRef.current = key;
+      const autoMedia = getAutoOpenMediaItem(current);
+      if (autoMedia) {
+        mediaAutoOpenedRef.current = true;
+        setActiveEmbeddedMedia(autoMedia);
+      } else if (mediaAutoOpenedRef.current) {
+        mediaAutoOpenedRef.current = false;
+        setActiveEmbeddedMedia(null);
+      }
+    }
+  }, [timerState.status, timerState.currentIdx, current]);
+
   // Randomized reaction_cue scheduler when active interval is RUNNING
   useEffect(() => {
     clearTimeout(reactionTimerRef.current);
@@ -729,8 +765,9 @@ export default function Playback() {
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        if (activeLightboxImg) {
-          setActiveLightboxImg(null);
+        if (activeEmbeddedMedia) {
+          mediaAutoOpenedRef.current = false;
+          setActiveEmbeddedMedia(null);
           return;
         }
         if (showEndConfirm) {
@@ -742,7 +779,7 @@ export default function Playback() {
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || e.metaKey || e.ctrlKey || e.altKey) {
         return;
       }
-      if (showEndConfirm || activeLightboxImg || timerStateRef.current.status === TIMER_STATUS.DONE) {
+      if (showEndConfirm || activeEmbeddedMedia || timerStateRef.current.status === TIMER_STATUS.DONE) {
         return;
       }
 
@@ -780,7 +817,7 @@ export default function Playback() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeLightboxImg, showEndConfirm, isLocked, handlePause, handleResume, handleSkipInterval, handlePrevInterval]);
+  }, [activeEmbeddedMedia, showEndConfirm, isLocked, handlePause, handleResume, handleSkipInterval, handlePrevInterval]);
 
   const handleSafeExit = () => {
     if (isLocked) return;
@@ -942,27 +979,22 @@ export default function Playback() {
         </div>
       )}
 
-      {activeLightboxImg && (
-        <div
-          className="lightbox-overlay"
-          role="dialog"
-          aria-modal="true"
-          aria-label={activeLightboxImg.name || 'Exercise image preview'}
-          onClick={() => setActiveLightboxImg(null)}
-        >
-          <div className="lightbox-content" onClick={(e) => e.stopPropagation()}>
-            <button
-              type="button"
-              className="lightbox-close"
-              onClick={() => setActiveLightboxImg(null)}
-              aria-label={t('Hint.CloseLightbox') || 'Close image preview'}
-            >
-              <CloseIcon size={18} />
-            </button>
-            <img src={activeLightboxImg.dataUrl} alt={activeLightboxImg.name || 'Preview'} className="lightbox-image" />
-            {activeLightboxImg.name && <div className="lightbox-caption">{activeLightboxImg.name}</div>}
-          </div>
-        </div>
+      {activeEmbeddedMedia && (
+        <EmbeddedMediaModal
+          media={activeEmbeddedMedia}
+          remainingBadge={
+            timerState.status !== TIMER_STATUS.IDLE && timerState.status !== TIMER_STATUS.DONE
+              ? {
+                  text: formatTimeMMSS(remainingSec),
+                  color: isPrep ? '#fbbf24' : currentResolved.color
+                }
+              : null
+          }
+          onClose={() => {
+            mediaAutoOpenedRef.current = false;
+            setActiveEmbeddedMedia(null);
+          }}
+        />
       )}
 
       {/* Confirm Stop / Save Partial Modal */}
@@ -1103,7 +1135,10 @@ export default function Playback() {
                   type="button"
                   className="playback-hero-image-wrap"
                   style={{ padding: 0, background: 'none' }}
-                  onClick={() => setActiveLightboxImg(currentImages[0])}
+                  onClick={() => {
+                    mediaAutoOpenedRef.current = false;
+                    setActiveEmbeddedMedia({ kind: 'image', item: currentImages[0] });
+                  }}
                   aria-label={t('Hint.ZoomImage') || 'View full size image'}
                 >
                   <img src={currentImages[0].dataUrl} alt={currentImages[0].name || 'Exercise'} className="playback-hero-img" />
@@ -1117,7 +1152,10 @@ export default function Playback() {
                       key={img.id || idx}
                       className="playback-grid-thumb-card"
                       style={{ padding: 0 }}
-                      onClick={() => setActiveLightboxImg(img)}
+                      onClick={() => {
+                        mediaAutoOpenedRef.current = false;
+                        setActiveEmbeddedMedia({ kind: 'image', item: img });
+                      }}
                       aria-label={img.name || `View photo ${idx + 1}`}
                     >
                       <img src={img.dataUrl} alt={img.name || `Photo ${idx + 1}`} className="playback-grid-thumb-img" />
@@ -1127,6 +1165,17 @@ export default function Playback() {
                 </div>
               )}
             </div>
+          )}
+
+          {!isPrep && (
+            <IntervalResourceChips
+              interval={current}
+              disabled={isLocked}
+              onOpenMedia={(media) => {
+                mediaAutoOpenedRef.current = false;
+                setActiveEmbeddedMedia(media);
+              }}
+            />
           )}
 
           <div

@@ -669,7 +669,7 @@ export default function CreateEditTemplate({ showToast }) {
           onUpdateSectionProps={handleUpdateSectionProps}
           onDuplicateSection={handleDuplicateSection}
           onDeleteSection={handleDeleteSection}
-          onSaveSectionAsTemplate={() => {}}
+          onSaveSectionAsTemplate={() => { }}
           onAddIntervalToSection={(path) => openAddInterval(path)}
           onAddSubsection={handleAddSubsection}
           onOpenTemplatePicker={handleOpenPickerModal}
@@ -685,8 +685,8 @@ export default function CreateEditTemplate({ showToast }) {
           {saving
             ? (t('CreateEdit.Saving') || 'Saving...')
             : isEdit
-            ? (t('CreateEdit.SaveChanges') || 'Save Changes')
-            : `✦ ${t('TemplateEditor.SaveTemplate') || 'Save Template'}`}
+              ? (t('CreateEdit.SaveChanges') || 'Save Changes')
+              : `✦ ${t('TemplateEditor.SaveTemplate') || 'Save Template'}`}
         </button>
       </div>
 

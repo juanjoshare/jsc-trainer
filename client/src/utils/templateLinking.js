@@ -5,6 +5,12 @@
  */
 
 import { canonicalizeIntervalTools, cloneIntervalToolsFreshIds } from './intervalTools.js';
+import {
+  canonicalizeIntervalLinks,
+  canonicalizeIntervalAttachments,
+  cloneIntervalLinksFreshIds,
+  cloneIntervalAttachmentsFreshIds
+} from './intervalMedia.js';
 
 const createId = () =>
   typeof crypto !== 'undefined' && crypto.randomUUID
@@ -24,6 +30,8 @@ export function cloneItemsFreshIds(items = []) {
       ...item,
       id: createId(),
       images: Array.isArray(item.images) ? item.images.map((img) => ({ ...img, id: createId() })) : [],
+      links: cloneIntervalLinksFreshIds(item.links || []),
+      attachments: cloneIntervalAttachmentsFreshIds(item.attachments || []),
       tools: cloneIntervalToolsFreshIds(item.tools || [])
     };
   });
@@ -87,6 +95,8 @@ function canonicalizeItems(items = []) {
           : null,
       repeatTarget: (it.repeatTarget || '').trim(),
       images: (Array.isArray(it.images) ? it.images : []).map((img) => img.dataUrl || ''),
+      links: canonicalizeIntervalLinks(it.links || []),
+      attachments: canonicalizeIntervalAttachments(it.attachments || []),
       tools: canonicalizeIntervalTools(it.tools || [])
     };
   });

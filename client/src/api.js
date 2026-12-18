@@ -11,6 +11,12 @@ import {
   unlinkTemplateIdInTree
 } from './utils/templateLinking';
 import { normalizeIntervalTools, cloneIntervalToolsFreshIds } from './utils/intervalTools';
+import {
+  normalizeIntervalLinks,
+  normalizeIntervalAttachments,
+  cloneIntervalLinksFreshIds,
+  cloneIntervalAttachmentsFreshIds
+} from './utils/intervalMedia';
 
 const AUTH_SESSION_KEY = 'rt_auth_session';
 const AUTH_USER_KEY = 'rt_auth_user';
@@ -336,6 +342,8 @@ export function normalizeTreeItems(rawItems) {
             .filter((img) => Boolean(img.dataUrl))
             .slice(0, 5)
         : [],
+      links: normalizeIntervalLinks(item.links),
+      attachments: normalizeIntervalAttachments(item.attachments),
       tools: normalizeIntervalTools(item.tools)
     };
   });
@@ -369,6 +377,8 @@ function cloneTreeWithNewIds(items) {
       ...item,
       id: uuidv4(),
       images: (item.images || []).map((img) => ({ ...img, id: uuidv4() })),
+      links: cloneIntervalLinksFreshIds(item.links || []),
+      attachments: cloneIntervalAttachmentsFreshIds(item.attachments || []),
       tools: cloneIntervalToolsFreshIds(item.tools || [])
     };
   });

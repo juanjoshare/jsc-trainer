@@ -17,11 +17,16 @@ export default function Modal({
 }) {
   const titleId = useId();
   const modalRef = useRef(null);
+  const overlayRef = useRef(null);
 
   useEffect(() => {
     const previouslyFocused = document.activeElement;
     const handleEsc = (e) => {
       if (e.key === 'Escape') {
+        const overlays = document.querySelectorAll('.modal-overlay');
+        if (overlays.length > 0 && overlays[overlays.length - 1] !== overlayRef.current) {
+          return;
+        }
         e.stopPropagation();
         onClose?.();
       }
@@ -36,7 +41,7 @@ export default function Modal({
   }, [onClose]);
 
   return (
-    <div className="modal-overlay" onClick={onClose}>
+    <div ref={overlayRef} className="modal-overlay" onClick={onClose}>
       <div
         ref={modalRef}
         className={`modal modal-${size}`}
@@ -71,3 +76,4 @@ export default function Modal({
     </div>
   );
 }
+

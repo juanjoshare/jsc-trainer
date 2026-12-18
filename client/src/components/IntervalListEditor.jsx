@@ -18,6 +18,8 @@ import { CSS } from '@dnd-kit/utilities';
 import { useConfig } from '../contexts/ConfigContext';
 import { getIntervalToolBadges } from '../utils/intervalTools';
 import SectionItemEditor from './SectionItemEditor';
+import IntervalResourceChips from './IntervalResourceChips';
+import EmbeddedMediaModal from './EmbeddedMediaModal';
 import { GripIcon, EditIcon, CopyIcon, TrashIcon } from './Icons';
 
 function SortableStandaloneInterval({
@@ -26,6 +28,7 @@ function SortableStandaloneInterval({
   onEdit,
   onDelete,
   onDuplicate,
+  onOpenMedia,
   isSelected,
   onToggleSelect
 }) {
@@ -96,6 +99,7 @@ function SortableStandaloneInterval({
         </div>
         {iv.description && <div className="interval-desc">{iv.description}</div>}
         {iv.notes && <div className="interval-desc" style={{ opacity: 0.75, fontSize: '.76rem' }}>📝 {iv.notes}</div>}
+        <IntervalResourceChips interval={iv} onOpenMedia={onOpenMedia} compact />
       </div>
       <div className="interval-actions">
         <button
@@ -150,6 +154,7 @@ export default function IntervalListEditor({
 }) {
   const { t } = useConfig();
   const [selectedStandalone, setSelectedStandalone] = useState(new Set());
+  const [previewMedia, setPreviewMedia] = useState(null);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -223,6 +228,7 @@ export default function IntervalListEditor({
                     onEditInterval={onEditInterval}
                     onDeleteInterval={onDeleteInterval}
                     onDuplicateInterval={onDuplicateInterval}
+                    onOpenMedia={setPreviewMedia}
                     onReorder={onReorder}
                     onReorderAtPath={onReorderAtPath}
                   />
@@ -237,6 +243,7 @@ export default function IntervalListEditor({
                   onEdit={onEditInterval}
                   onDelete={onDeleteInterval}
                   onDuplicate={onDuplicateInterval}
+                  onOpenMedia={setPreviewMedia}
                   isSelected={selectedStandalone.has(index)}
                   onToggleSelect={toggleSelectStandalone}
                 />
@@ -245,6 +252,10 @@ export default function IntervalListEditor({
           </div>
         </SortableContext>
       </DndContext>
+
+      {previewMedia && (
+        <EmbeddedMediaModal media={previewMedia} onClose={() => setPreviewMedia(null)} />
+      )}
     </div>
   );
 }

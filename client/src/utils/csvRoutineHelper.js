@@ -4,6 +4,7 @@
  */
 
 import { normalizeIntervalTools } from './intervalTools.js';
+import { normalizeIntervalLinks, normalizeIntervalAttachments } from './intervalMedia.js';
 
 const uuid = () =>
   typeof crypto !== 'undefined' && crypto.randomUUID
@@ -65,7 +66,9 @@ export function exportRoutineToCSV(routine) {
     'Notes',
     'RepeatTarget',
     'Images',
-    'Tools'
+    'Tools',
+    'Links',
+    'Attachments'
   ];
 
   const rows = [];
@@ -139,7 +142,9 @@ export function exportRoutineToCSV(routine) {
           escapeCSV(item.notes || ''),
           escapeCSV(item.repeatTarget || ''),
           escapeCSV(imagesJson),
-          escapeCSV(Array.isArray(item.tools) && item.tools.length > 0 ? JSON.stringify(normalizeIntervalTools(item.tools)) : '')
+          escapeCSV(Array.isArray(item.tools) && item.tools.length > 0 ? JSON.stringify(normalizeIntervalTools(item.tools)) : ''),
+          escapeCSV(Array.isArray(item.links) && item.links.length > 0 ? JSON.stringify(normalizeIntervalLinks(item.links)) : ''),
+          escapeCSV(Array.isArray(item.attachments) && item.attachments.length > 0 ? JSON.stringify(normalizeIntervalAttachments(item.attachments)) : '')
         ].join(','));
       }
     }
@@ -186,6 +191,8 @@ export function parseRoutineFromCSV(csvText) {
   const repeatTargetIdx = headerCols.indexOf('RepeatTarget');
   const imagesIdx = headerCols.indexOf('Images');
   const toolsIdx = headerCols.indexOf('Tools');
+  const linksIdx = headerCols.indexOf('Links');
+  const attachmentsIdx = headerCols.indexOf('Attachments');
 
   let routineName = '';
   let routineDescription = '';
@@ -257,6 +264,24 @@ export function parseRoutineFromCSV(csvText) {
       }
     }
 
+    let links = [];
+    if (linksIdx >= 0 && cols[linksIdx]) {
+      try {
+        links = normalizeIntervalLinks(JSON.parse(cols[linksIdx]));
+      } catch {
+        links = [];
+      }
+    }
+
+    let attachments = [];
+    if (attachmentsIdx >= 0 && cols[attachmentsIdx]) {
+      try {
+        attachments = normalizeIntervalAttachments(JSON.parse(cols[attachmentsIdx]));
+      } catch {
+        attachments = [];
+      }
+    }
+
     // If it's a blank placeholder row with no interval type and 0 duration, only create section hierarchy
     const isPlaceholderOnly = !ivType && dur === 0;
 
@@ -270,6 +295,8 @@ export function parseRoutineFromCSV(csvText) {
       notes: ivNotes,
       repeatTarget: ivRepeatTarget,
       images,
+      links,
+      attachments,
       tools
     };
 
