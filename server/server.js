@@ -4,6 +4,8 @@ import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
+import dns from 'dns/promises';
+import net from 'net';
 import { fileURLToPath } from 'url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -381,6 +383,156 @@ app.post('/api/data', requireAuth, (req, res) => {
   const filePath = path.join(getUserV2Dir(req.auth.sub), `${type}.json`);
   fs.writeFileSync(filePath, JSON.stringify(req.body, null, 2), 'utf-8');
   res.json({ success: true, saved: true });
+});
+
+// ── Embeddability Inspector (SSRF-Safe Header Check) ─
+function isPrivateOrReservedIp(ip) {
+  if (!ip || typeof ip !== 'string') return true;
+  let normalized = ip.toLowerCase();
+  if (normalized.startsWith('::ffff:')) {
+    normalized = normalized.slice(7);
+  }
+  if (net.isIPv4(normalized)) {
+    const parts = normalized.split('.').map(Number);
+    if (parts.length !== 4 || parts.some(Number.isNaN)) return true;
+    const [b0, b1] = parts;
+    if (b0 === 0 || b0 === 10 || b0 === 127 || b0 >= 224) return true;
+    if (b0 === 169 && b1 === 254) return true;
+    if (b0 === 172 && b1 >= 16 && b1 <= 31) return true;
+    if (b0 === 192 && b1 === 168) return true;
+    if (b0 === 100 && b1 >= 64 && b1 <= 127) return true;
+    return false;
+  }
+  if (net.isIPv6(normalized)) {
+    if (normalized === '::' || normalized === '::1') return true;
+    if (normalized.startsWith('fe80:') || normalized.startsWith('fec0:') || normalized.startsWith('ff')) return true;
+    const firstHex = parseInt(normalized.split(':')[0] || '0', 16);
+    if ((firstHex & 0xfe00) === 0xfc00) return true; // fc00::/7 ULA
+    return false;
+  }
+  return true;
+}
+
+async function assertPublicHttpUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || !rawUrl.trim() || rawUrl.length > 2048) {
+    throw new Error('invalid_url');
+  }
+  const parsed = new URL(rawUrl.trim());
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    throw new Error('invalid_scheme');
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (!host || parsed.username || parsed.password || host === 'localhost' || host.endsWith('.local') || host.endsWith('.internal')) {
+    throw new Error('ssrf_blocked_host');
+  }
+  if (net.isIP(host)) {
+    if (isPrivateOrReservedIp(host)) throw new Error('ssrf_blocked_ip');
+    return parsed;
+  }
+  const records = await dns.lookup(host, { all: true });
+  if (!records || records.length === 0) throw new Error('dns_unresolved');
+  for (const rec of records) {
+    if (isPrivateOrReservedIp(rec.address)) throw new Error('ssrf_blocked_ip');
+  }
+  return parsed;
+}
+
+function evaluateEmbedResponseHeaders(statusCode, xfo, csp, requestHost) {
+  const xfoUpper = (xfo || '').toUpperCase();
+  if (xfoUpper.includes('DENY') || xfoUpper.includes('SAMEORIGIN') || xfoUpper.includes('ALLOW-FROM')) {
+    return { embeddable: false, reason: 'x_frame_options', statusCode };
+  }
+  if (csp) {
+    const match = csp.match(/(?:^|;)\s*frame-ancestors\s+([^;]+)/i);
+    if (match) {
+      const tokens = match[1].trim().toLowerCase().split(/\s+/).filter(Boolean);
+      const allows = tokens.some(
+        (tok) => tok === '*' || tok === 'https:' || tok === 'http:' || (requestHost && tok.includes(requestHost.toLowerCase()))
+      );
+      if (!allows) {
+        return { embeddable: false, reason: 'csp_frame_ancestors', statusCode };
+      }
+    }
+  }
+  if (statusCode === 401 || statusCode === 403 || statusCode === 451) {
+    return { embeddable: false, reason: `http_status_${statusCode}`, statusCode };
+  }
+  return { embeddable: true, reason: 'ok', statusCode };
+}
+
+async function probeUrlEmbeddability(rawUrl, requestHost) {
+  let current = await assertPublicHttpUrl(rawUrl);
+  for (let hop = 0; hop <= 4; hop++) {
+    await assertPublicHttpUrl(current.href);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3500);
+    let resp;
+    try {
+      resp = await fetch(current.href, {
+        method: 'HEAD',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: { 'User-Agent': 'Mozilla/5.0 (compatible; JSCTrainer/2.0)' }
+      });
+      if (resp.status === 405 || resp.status === 501) {
+        resp = await fetch(current.href, {
+          method: 'GET',
+          redirect: 'manual',
+          signal: controller.signal,
+          headers: { 'User-Agent': 'Mozilla/5.0 (compatible; JSCTrainer/2.0)' }
+        });
+        try { await resp.body?.cancel?.(); } catch {}
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (resp.status >= 300 && resp.status < 400) {
+      const loc = resp.headers.get('location');
+      if (!loc) break;
+      current = new URL(loc, current);
+      continue;
+    }
+
+    return evaluateEmbedResponseHeaders(
+      resp.status,
+      resp.headers.get('x-frame-options'),
+      resp.headers.get('content-security-policy'),
+      requestHost
+    );
+  }
+  return { embeddable: true, reason: 'too_many_redirects', statusCode: 0 };
+}
+
+app.get('/api/share', async (req, res) => {
+  if ((req.query.action || '').toLowerCase() !== 'checkembed') {
+    return res.status(400).json({ success: false, error: 'Unsupported share action.' });
+  }
+  const targetUrl = req.query.url;
+  if (!targetUrl) {
+    return res.status(400).json({ success: false, error: 'url is required.' });
+  }
+  try {
+    const result = await probeUrlEmbeddability(String(targetUrl), req.hostname);
+    return res.json({
+      success: true,
+      embeddable: result.embeddable,
+      reason: result.reason,
+      statusCode: result.statusCode,
+      suggestedOpenMode: result.embeddable ? 'embedded' : 'popup'
+    });
+  } catch (err) {
+    const msg = err?.message || 'invalid_url';
+    if (msg.startsWith('invalid_') || msg.startsWith('ssrf_') || msg.startsWith('dns_')) {
+      return res.status(400).json({ success: false, error: `Invalid or disallowed URL (${msg}).` });
+    }
+    return res.json({
+      success: true,
+      embeddable: true,
+      reason: 'probe_unavailable',
+      suggestedOpenMode: 'embedded'
+    });
+  }
 });
 
 // ── Shared Routines (Public Read, Owner Write) ────────

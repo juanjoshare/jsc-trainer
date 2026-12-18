@@ -17,6 +17,7 @@ public class ShareHandler : IHttpHandler
         string appDataDir = JscConfig.ResolveAppDataPath(context);
         IDataStore store = DataStoreFactory.Create(appDataDir);
         string method = context.Request.HttpMethod.ToUpperInvariant();
+        string action = context.Request.QueryString["action"];
         string code = context.Request.QueryString["code"];
         if (string.IsNullOrWhiteSpace(code) && !string.IsNullOrEmpty(context.Request.PathInfo))
         {
@@ -25,6 +26,37 @@ public class ShareHandler : IHttpHandler
 
         try
         {
+            if (method == "GET" && string.Equals(action, "checkEmbed", StringComparison.OrdinalIgnoreCase))
+            {
+                string targetUrl = context.Request.QueryString["url"];
+                string host = context.Request.Url != null ? context.Request.Url.Host : null;
+                try
+                {
+                    EmbedCheckResult check = JscEmbedInspector.ProbeUrl(targetUrl, host);
+                    Dictionary<string, object> res = new Dictionary<string, object>();
+                    res["success"] = true;
+                    res["embeddable"] = check.Embeddable;
+                    res["reason"] = check.Reason;
+                    res["statusCode"] = check.StatusCode;
+                    res["suggestedOpenMode"] = check.Embeddable ? "embedded" : "popup";
+                    context.Response.Write(JscJson.Serialize(res));
+                }
+                catch (ArgumentException ex)
+                {
+                    JscSecurity.WriteJsonError(context.Response, 400, "invalid_url", ex.Message);
+                }
+                catch (Exception)
+                {
+                    Dictionary<string, object> res = new Dictionary<string, object>();
+                    res["success"] = true;
+                    res["embeddable"] = true;
+                    res["reason"] = "probe_unavailable";
+                    res["suggestedOpenMode"] = "embedded";
+                    context.Response.Write(JscJson.Serialize(res));
+                }
+                return;
+            }
+
             if (method == "GET")
             {
                 if (string.IsNullOrWhiteSpace(code))

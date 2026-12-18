@@ -15,7 +15,14 @@ import {
   resolveAttachmentPreviewKind,
   decodeTextDataUrl,
   getAutoOpenMediaItem,
-  openFloatingMediaWindow
+  openFloatingMediaWindow,
+  clearEmbeddabilityCache,
+  getCachedEmbeddability,
+  setCachedEmbeddability,
+  isUrlKnownNonEmbeddable,
+  shouldAutoOpenInPopup,
+  checkUrlEmbeddability,
+  prefetchEmbeddabilityForItems
 } from '../../client/src/utils/intervalMedia.js';
 import { normalizeItems, flattenRoutineItems } from '../../client/src/utils/routineCalculations.js';
 import {
@@ -254,5 +261,83 @@ test('openMode supports embedded/popup normalization, template diffing, CSV roun
   assert.equal(openFloatingMediaWindow('javascript:alert(1)').opened, false);
   assert.equal(openFloatingMediaWindow('').opened, false);
   assert.equal(openFloatingMediaWindow('https://www.songsterr.com/a/wsa/metallica-blackened-tab-s516').opened, false);
+});
+
+test('embeddability cache, preflight detector, and automatic popup decision work cleanly', async () => {
+  clearEmbeddabilityCache();
+
+  const targetUrl = 'https://www.songsterr.com/a/wsa/metallica-blackened-tab-s516';
+  assert.equal(isUrlKnownNonEmbeddable(targetUrl), false);
+  assert.equal(shouldAutoOpenInPopup({ url: targetUrl, openMode: OPEN_MODES.EMBEDDED }), false);
+
+  // Mock fetch rejecting with 404 on /api/share and returning embeddable: false on /api/share.ashx fallback
+  let fetchCalls = 0;
+  const mockFetch = async (endpoint) => {
+    fetchCalls++;
+    if (endpoint.startsWith('/api/share?')) {
+      return { ok: false, status: 404, json: async () => ({}) };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ success: true, embeddable: false, reason: 'x_frame_options', statusCode: 403 })
+    };
+  };
+
+  // Deduplicates concurrent checks and caches non-embeddable result
+  const [res1, res2] = await Promise.all([
+    checkUrlEmbeddability(targetUrl, { fetchImpl: mockFetch, now: 1000 }),
+    checkUrlEmbeddability(targetUrl, { fetchImpl: mockFetch, now: 1000 })
+  ]);
+  assert.equal(res1.checked, true);
+  assert.equal(res1.embeddable, false);
+  assert.equal(res2.embeddable, false);
+  assert.equal(fetchCalls, 2); // 1 call to /api/share + 1 fallback to /api/share.ashx (shared inflight)
+
+  // Now synchronously known non-embeddable within TTL -> automatic popup mode enabled
+  assert.equal(isUrlKnownNonEmbeddable(targetUrl, 2000), true);
+  assert.equal(shouldAutoOpenInPopup({ url: targetUrl, openMode: OPEN_MODES.EMBEDDED }, 2000), true);
+
+  // Expired cache (> 24h) resets cleanly
+  assert.equal(getCachedEmbeddability(targetUrl, 1000 + 25 * 60 * 60 * 1000), null);
+
+  // Native video embeds never hit network check
+  let nativeCalls = 0;
+  const nativeRes = await checkUrlEmbeddability('https://youtu.be/dQw4w9WgXcQ', {
+    fetchImpl: async () => { nativeCalls++; return { ok: true }; }
+  });
+  assert.equal(nativeRes.checked, true);
+  assert.equal(nativeRes.embeddable, true);
+  assert.equal(nativeCalls, 0);
+
+  // probe_unavailable must not be falsely cached as permanent
+  setCachedEmbeddability('https://transient.example.org/page', { embeddable: false, reason: 'probe_unavailable' }, 1000);
+  assert.equal(getCachedEmbeddability('https://transient.example.org/page', 1500), null);
+
+  // Prefetch skips YouTube/popup links and only checks unique webpage URLs
+  clearEmbeddabilityCache();
+  let prefetchedCount = 0;
+  await prefetchEmbeddabilityForItems(
+    [
+      {
+        itemType: 'interval',
+        links: [
+          { url: 'https://youtu.be/dQw4w9WgXcQ', openMode: OPEN_MODES.EMBEDDED },
+          { url: 'https://already-popup.example.org/', openMode: OPEN_MODES.POPUP },
+          { url: 'https://blocked.example.org/tab', openMode: OPEN_MODES.EMBEDDED }
+        ]
+      }
+    ],
+    {
+      fetchImpl: async () => {
+        prefetchedCount++;
+        return { ok: true, status: 200, json: async () => ({ success: true, embeddable: false, reason: 'csp_frame_ancestors' }) };
+      },
+      now: 5000
+    }
+  );
+  assert.equal(prefetchedCount, 1);
+  assert.equal(isUrlKnownNonEmbeddable('https://blocked.example.org/tab', 6000), true);
+  clearEmbeddabilityCache();
 });
 

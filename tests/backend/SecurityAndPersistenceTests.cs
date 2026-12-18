@@ -85,6 +85,7 @@ public static class SecurityAndPersistenceTests
             RunLegacyMigrationTests(tempRoot);
             RunSyncAndConflictTests(tempRoot);
             RunRateLimitAndJsonTests();
+            RunEmbedInspectorTests();
         }
         finally
         {
@@ -322,6 +323,33 @@ public static class SecurityAndPersistenceTests
             () => StructuredFileDataStore.ValidateCollectionType("../etc/passwd"),
             "Path traversal collection type is rejected"
         );
+    }
+
+    private static void RunEmbedInspectorTests()
+    {
+        Console.WriteLine("6. SSRF & Frame Embeddability Inspector Tests");
+        Uri u;
+        string err;
+        Assert(!JscEmbedInspector.IsPublicHttpUrl("http://localhost:8017/secret", out u, out err) && err == "ssrf_blocked_host", "Blocks localhost URL for SSRF");
+        Assert(!JscEmbedInspector.IsPublicHttpUrl("http://127.0.0.1/admin", out u, out err) && err == "ssrf_blocked_ip", "Blocks 127.0.0.1 loopback IP");
+        Assert(!JscEmbedInspector.IsPublicHttpUrl("http://169.254.169.254/latest/meta-data/", out u, out err) && err == "ssrf_blocked_ip", "Blocks cloud metadata IP 169.254.169.254");
+        Assert(!JscEmbedInspector.IsPublicHttpUrl("http://192.168.1.10/", out u, out err) && err == "ssrf_blocked_ip", "Blocks private LAN 192.168.x.x");
+        Assert(!JscEmbedInspector.IsPublicHttpUrl("file:///etc/passwd", out u, out err) && err == "invalid_scheme", "Blocks non-http(s) schemes");
+
+        EmbedCheckResult r1 = JscEmbedInspector.EvaluateHeaders(200, "SAMEORIGIN", null, "jsctrainer.example");
+        Assert(!r1.Embeddable && r1.Reason == "x_frame_options", "Detects X-Frame-Options SAMEORIGIN");
+
+        EmbedCheckResult r2 = JscEmbedInspector.EvaluateHeaders(200, null, "default-src 'self'; frame-ancestors 'none'", "jsctrainer.example");
+        Assert(!r2.Embeddable && r2.Reason == "csp_frame_ancestors", "Detects CSP frame-ancestors 'none'");
+
+        EmbedCheckResult r3 = JscEmbedInspector.EvaluateHeaders(200, null, "frame-ancestors https://jsctrainer.example https://partner.test", "jsctrainer.example");
+        Assert(r3.Embeddable, "Allows CSP frame-ancestors matching host");
+
+        EmbedCheckResult r4 = JscEmbedInspector.EvaluateHeaders(403, null, null, "jsctrainer.example");
+        Assert(!r4.Embeddable && r4.Reason == "http_status_403", "Treats HTTP 403 block as non-embeddable");
+
+        EmbedCheckResult r5 = JscEmbedInspector.EvaluateHeaders(200, null, null, "jsctrainer.example");
+        Assert(r5.Embeddable && r5.Reason == "ok", "Allows clean HTTP 200 without framing restrictions");
     }
 }
 

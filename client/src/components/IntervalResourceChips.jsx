@@ -1,10 +1,9 @@
 import React from 'react';
 import { useConfig } from '../contexts/ConfigContext';
 import {
-  OPEN_MODES,
   normalizeIntervalLinks,
   normalizeIntervalAttachments,
-  normalizeOpenMode,
+  shouldAutoOpenInPopup,
   resolveEmbedInfo
 } from '../utils/intervalMedia';
 import { ExternalLinkIcon, FileTextIcon, GlobeIcon, PaperclipIcon, VideoIcon, ZapIcon } from './Icons';
@@ -67,7 +66,7 @@ export default function IntervalResourceChips({
       {links.map((lnk) => {
         const embed = resolveEmbedInfo(lnk.url);
         const isVideo = embed.kind === 'video_embed' || embed.kind === 'video_direct';
-        const isPopup = normalizeOpenMode(lnk.openMode) === OPEN_MODES.POPUP;
+        const isPopup = shouldAutoOpenInPopup(lnk);
         return (
           <button
             key={lnk.id}

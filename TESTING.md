@@ -4,7 +4,7 @@
 
 ### 1. ASP.NET Backend Security & Persistence (`tests/backend/SecurityAndPersistenceTests.cs`)
 - **Runner**: Mono C# Compiler (`mcs`) + `mono`
-- **Result**: **26 passed, 0 failed**
+- **Result**: **36 passed, 0 failed**
 - **Verified Cases**:
   - Google ID Token RS256 cryptographic signature validation (valid token, tampered signature, wrong audience, wrong issuer, expired token).
   - Session JWT issuance, verification, expiration rejection, invalid signature rejection, token revocation on logout, and user isolation.
@@ -12,10 +12,11 @@
   - Non-destructive legacy JSON migration from `App_Data/users/<legacyKey>/` to `App_Data/v2/`.
   - Sync merge conflict resolution (`server_kept` on stale client writes).
   - Sliding-window rate limiter (`429`) and malformed/path-traversal input rejection.
+  - `JscEmbedInspector` SSRF validation (`localhost`, `127.0.0.1`, `169.254.169.254`, `192.168.x.x`, non-`http(s)`) and header inspection (`X-Frame-Options`, `CSP frame-ancestors`, HTTP `403`).
 
 ### 2. ASP.NET `.ashx` Handler Integration (`tests/backend/AshxHandlerIntegrationTests.cs`)
-- **Runner**: Mono `mcs` + `mono` (`SimpleWorkerRequest` invoking `AuthHandler`, `SyncHandler`, `DataHandler`)
-- **Result**: **11 passed, 0 failed**
+- **Runner**: Mono `mcs` + `mono` (`SimpleWorkerRequest` invoking `AuthHandler`, `SyncHandler`, `DataHandler`, `ShareHandler`)
+- **Result**: **13 passed, 0 failed**
 - **Verified Cases**:
   - Unauthenticated `GET data.ashx` & `GET sync.ashx` → `401 Unauthorized`
   - Tampered Bearer token → `401 Unauthorized`
@@ -24,13 +25,14 @@
   - Authenticated write isolation between Alice and Bob via `sync.ashx`
   - Token revocation on `logout` → `401` on subsequent requests
   - Account deletion via `DELETE auth.ashx?action=account` → `200` and token invalidated (`401`)
+  - `ShareHandler` `action=checkEmbed` blocks loopback SSRF and `javascript:` schemes (`400`)
 
 ### 3. Frontend Domain, Timer, Sync, Library, Tracking & Ads (`tests/frontend/*.test.mjs`)
 - **Runner**: `node --test tests/frontend/*.test.mjs` (Node `v25.8.2`)
-- **Result**: **37 passed, 0 failed**
+- **Result**: **38 passed, 0 failed**
 - **Covered Files**:
   - `adsAndAnalytics.test.mjs`: route ad exclusion (`/playback/*`, `/create`, `/edit/*`), test-mode defaults, rewarded disabled, EEA non-personalized fallback, interstitial cooldown & workout lock, PII stripping in `analyticsService.js`.
-  - `intervalMedia.test.mjs`: `http(s)` URL sanitization, embed conversion (YouTube/Vimeo/Dailymotion/MP4/webpage), `openMode` (`embedded` vs `popup`) normalization/template diffing/CSV roundtrip, safe floating popup fallback, attachment preview classification & UTF-8 text decode, `autoOpen` resolution, and linked-template structural equality/propagation.
+  - `intervalMedia.test.mjs`: `http(s)` URL sanitization, embed conversion (YouTube/Vimeo/Dailymotion/MP4/webpage), `openMode` (`embedded` vs `popup`) normalization/template diffing/CSV roundtrip, embeddability cache/preflight detector/routine prefetching, safe floating popup fallback, attachment preview classification & UTF-8 text decode, `autoOpen` resolution, and linked-template structural equality/propagation.
   - `intervalTools.test.mjs`: optional `tools[]` normalization & bounds clamping across `metronome`, `periodic_cue`, `tempo_pacer`, `breathing_pacer`, `reaction_cue`, and `rep_counter`, `flattenRoutineItems` + CSV roundtrip preservation, multi-phase calculations, periodic split/midpoint cue detection, randomized reaction cues, and `templateLinking.js` structural diff/propagation/unlink behavior.
   - `libraryAndTransfer.test.mjs`: all 12 categories in `routineLibrary.js`, v1/v2 import validation, duplicate name resolution, sessions CSV export, offline QR SVG generation.
   - `routineCalculations.test.mjs`: HIIT multi-round duration calculation, section repetitions & auto-rest flattening, 3-level nesting validation, CSV roundtrip.

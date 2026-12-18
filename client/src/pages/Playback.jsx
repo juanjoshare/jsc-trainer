@@ -42,9 +42,9 @@ import {
 import { adsService } from '../services/adsService';
 import { trackProductEvent, ANALYTICS_EVENTS } from '../services/analyticsService';
 import {
-  OPEN_MODES,
   getAutoOpenMediaItem,
-  normalizeOpenMode,
+  shouldAutoOpenInPopup,
+  prefetchEmbeddabilityForItems,
   openFloatingMediaWindow
 } from '../utils/intervalMedia';
 import EmbeddedMediaModal from '../components/EmbeddedMediaModal';
@@ -148,8 +148,7 @@ export default function Playback() {
   const openMediaResource = useCallback(
     (media, { isAuto = false } = {}) => {
       if (!media || !media.item) return false;
-      const isPopup =
-        media.kind === 'link' && normalizeOpenMode(media.item.openMode) === OPEN_MODES.POPUP;
+      const isPopup = media.kind === 'link' && shouldAutoOpenInPopup(media.item);
       if (isPopup) {
         if (mediaAutoOpenedRef.current) {
           mediaAutoOpenedRef.current = false;
@@ -175,6 +174,13 @@ export default function Playback() {
     },
     [closePopupIfAutoOpened]
   );
+
+  // Prefetch embeddability headers for webpage links so popup fallback is instant & gesture-safe
+  useEffect(() => {
+    if (queue && queue.length > 0) {
+      prefetchEmbeddabilityForItems(queue);
+    }
+  }, [queue]);
 
   const syncAutoOpenForState = useCallback(
     (nextState, { force = false } = {}) => {
@@ -1073,6 +1079,20 @@ export default function Playback() {
               popupWindowRef.current = res.win;
               popupAutoOpenedRef.current = false;
               setBlockedPopupMedia(null);
+            }
+            return res;
+          }}
+          onAutoFallback={(url, fallbackMedia) => {
+            const wasAuto = mediaAutoOpenedRef.current;
+            const res = openFloatingMediaWindow(url, popupWindowRef.current);
+            if (res.opened) {
+              popupWindowRef.current = res.win;
+              popupAutoOpenedRef.current = wasAuto;
+              mediaAutoOpenedRef.current = false;
+              setBlockedPopupMedia(null);
+            } else if (fallbackMedia) {
+              popupAutoOpenedRef.current = false;
+              setBlockedPopupMedia(fallbackMedia);
             }
             return res;
           }}

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { useConfig } from '../contexts/ConfigContext';
 import { formatFileSize } from '../utils/imageCompressor';
 import {
@@ -11,7 +11,10 @@ import {
   deriveLinkTitle,
   resolveEmbedInfo,
   readFileAsAttachment,
-  openFloatingMediaWindow
+  openFloatingMediaWindow,
+  isUrlKnownNonEmbeddable,
+  shouldAutoOpenInPopup,
+  checkUrlEmbeddability
 } from '../utils/intervalMedia';
 import {
   ChevronDownIcon,
@@ -45,7 +48,20 @@ export default function IntervalMediaConfigurator({
   const [autoOpenNewLink, setAutoOpenNewLink] = useState(false);
   const [openModeNewLink, setOpenModeNewLink] = useState(OPEN_MODES.EMBEDDED);
   const [mediaError, setMediaError] = useState('');
+  const [autoSwitchedNotice, setAutoSwitchedNotice] = useState('');
   const [readingFile, setReadingFile] = useState(false);
+
+  const linksRef = useRef(links);
+  linksRef.current = links;
+  const onChangeLinksRef = useRef(onChangeLinks);
+  onChangeLinksRef.current = onChangeLinks;
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const hasAutoOpen = links.some((l) => l.autoOpen) || attachments.some((a) => a.autoOpen);
   const hasEmbeddedWebpage = links.some(
@@ -84,12 +100,16 @@ export default function IntervalMediaConfigurator({
         ? crypto.randomUUID()
         : 'lnk_' + Math.random().toString(36).slice(2, 11);
 
+    const requestedMode = normalizeOpenMode(openModeNewLink);
+    const knownBlocked = requestedMode === OPEN_MODES.EMBEDDED && isUrlKnownNonEmbeddable(safeUrl);
+    const linkTitle = deriveLinkTitle(safeUrl, titleInput);
+
     const nextLink = {
       id: newId,
       url: safeUrl,
-      title: deriveLinkTitle(safeUrl, titleInput),
+      title: linkTitle,
       autoOpen: Boolean(autoOpenNewLink),
-      openMode: normalizeOpenMode(openModeNewLink)
+      openMode: knownBlocked ? OPEN_MODES.POPUP : requestedMode
     };
 
     const nextLinks = autoOpenNewLink
@@ -99,6 +119,31 @@ export default function IntervalMediaConfigurator({
     onChangeLinks(nextLinks);
     if (autoOpenNewLink) {
       onChangeAttachments(attachments.map((a) => ({ ...a, autoOpen: false })));
+    }
+
+    if (knownBlocked) {
+      setAutoSwitchedNotice(
+        (t('Media.AutoSwitchedToPopup') || 'Detected frame restriction for "{name}"; switched automatically to Floating window.')
+          .replace('{name}', linkTitle)
+      );
+    } else {
+      setAutoSwitchedNotice('');
+      const embedInfo = resolveEmbedInfo(safeUrl);
+      if (requestedMode === OPEN_MODES.EMBEDDED && embedInfo.kind === 'webpage') {
+        checkUrlEmbeddability(safeUrl).then((res) => {
+          if (!mountedRef.current || !res?.checked || res.embeddable !== false) return;
+          const current = linksRef.current || [];
+          const exists = current.some((l) => l.id === newId && normalizeOpenMode(l.openMode) === OPEN_MODES.EMBEDDED);
+          if (!exists) return;
+          onChangeLinksRef.current?.(
+            current.map((l) => (l.id === newId ? { ...l, openMode: OPEN_MODES.POPUP } : l))
+          );
+          setAutoSwitchedNotice(
+            (t('Media.AutoSwitchedToPopup') || 'Detected frame restriction for "{name}"; switched automatically to Floating window.')
+              .replace('{name}', linkTitle)
+          );
+        });
+      }
     }
 
     setUrlInput('');
@@ -339,9 +384,9 @@ export default function IntervalMediaConfigurator({
                             type="button"
                             className="icon-btn"
                             aria-label={t('Media.PreviewAction') || 'Preview link'}
-                            title={isPopup ? (t('Media.OpenFloating') || 'Open in floating window') : (t('Media.PreviewAction') || 'Preview in frame')}
+                            title={shouldAutoOpenInPopup(lnk) ? (t('Media.OpenFloating') || 'Open in floating window') : (t('Media.PreviewAction') || 'Preview in frame')}
                             onClick={() => {
-                              if (isPopup) {
+                              if (shouldAutoOpenInPopup(lnk)) {
                                 const res = openFloatingMediaWindow(lnk.url);
                                 if (!res.opened) {
                                   setMediaError(t('Media.PopupBlockedHint') || 'Your browser blocked the floating window. Allow popups for this site or click "Open in floating window".');
@@ -353,7 +398,7 @@ export default function IntervalMediaConfigurator({
                               }
                             }}
                           >
-                            {isPopup ? <ExternalLinkIcon size={15} /> : <EyeIcon size={15} />}
+                            {shouldAutoOpenInPopup(lnk) ? <ExternalLinkIcon size={15} /> : <EyeIcon size={15} />}
                           </button>
                         )}
                         <button
@@ -369,7 +414,12 @@ export default function IntervalMediaConfigurator({
                     </div>
                   );
                 })}
-                {hasEmbeddedWebpage && (
+                {autoSwitchedNotice && (
+                  <p style={{ fontSize: '.78rem', color: '#2dd4bf', margin: '2px 0 0', fontWeight: 500 }} role="status">
+                    ⚡ {autoSwitchedNotice}
+                  </p>
+                )}
+                {hasEmbeddedWebpage && !autoSwitchedNotice && (
                   <p style={{ fontSize: '.76rem', color: 'var(--text-3)', margin: '2px 0 0' }}>
                     💡 {t('Media.WebpageTip') || 'Some websites (tabs, articles, music platforms) block embedded frames. Switch a link to "Floating" if it fails to display.'}
                   </p>

@@ -174,6 +174,7 @@ public static class AshxHandlerIntegrationTests
             AuthHandler authHandler = new AuthHandler();
             SyncHandler syncHandler = new SyncHandler();
             DataHandler dataHandler = new DataHandler();
+            ShareHandler shareHandler = new ShareHandler();
 
             int status;
             string body;
@@ -218,6 +219,12 @@ public static class AshxHandlerIntegrationTests
 
             Invoke(syncHandler, "api/sync.ashx", "", "GET", null, new Dictionary<string, string> { { "Authorization", "Bearer " + bobToken } }, out status, out body);
             Assert(status == 401, "Deleted account token returns 401");
+            // 8. ShareHandler checkEmbed blocks SSRF/invalid URLs with 400
+            Invoke(shareHandler, "api/share.ashx", "action=checkEmbed&url=http%3A%2F%2F127.0.0.1%2Fadmin", "GET", null, null, out status, out body);
+            Assert(status == 400 && body.Contains("invalid_url"), "ShareHandler checkEmbed blocks loopback SSRF with 400");
+
+            Invoke(shareHandler, "api/share.ashx", "action=checkEmbed&url=javascript%3Aalert(1)", "GET", null, null, out status, out body);
+            Assert(status == 400 && body.Contains("invalid_url"), "ShareHandler checkEmbed blocks unsafe scheme with 400");
         }
         finally
         {

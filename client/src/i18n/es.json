@@ -687,6 +687,9 @@
   "Media.OpenMode_embeddedShort": "Marco",
   "Media.OpenMode_popupShort": "Ventana",
   "Media.WebpageTip": "Algunas webs externas (tablaturas, artículos o plataformas de música) bloquean mostrarse en marcos. Cambia el enlace a «Ventana» si no carga.",
+  "Media.AutoSwitchedToPopup": "Detectado bloqueo en marco para «{name}»; cambiado automáticamente a Ventana flotante.",
+  "Media.FrameBlockedTitle": "Esta web no puede abrirse dentro de un marco",
+  "Media.FrameBlockedBody": "La web restringe mostrarse en un iframe por seguridad. Ábrela en una ventana flotante para seguir viendo tu temporizador.",
   "Media.PopupBlockedHint": "Tu navegador bloqueó la ventana flotante. Permite ventanas emergentes en este sitio o pulsa «Abrir en ventana flotante».",
   "Media.DownloadFile": "Descargar",
   "Media.OpenInFrame": "Abrir"

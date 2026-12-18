@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   DndContext,
   closestCenter,
@@ -17,7 +17,11 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { useConfig } from '../contexts/ConfigContext';
 import { getIntervalToolBadges } from '../utils/intervalTools';
-import { OPEN_MODES, normalizeOpenMode, openFloatingMediaWindow } from '../utils/intervalMedia';
+import {
+  shouldAutoOpenInPopup,
+  prefetchEmbeddabilityForItems,
+  openFloatingMediaWindow
+} from '../utils/intervalMedia';
 import SectionItemEditor from './SectionItemEditor';
 import IntervalResourceChips from './IntervalResourceChips';
 import EmbeddedMediaModal from './EmbeddedMediaModal';
@@ -158,12 +162,18 @@ export default function IntervalListEditor({
   const [previewMedia, setPreviewMedia] = useState(null);
 
   const handleOpenMedia = (media) => {
-    if (media?.kind === 'link' && normalizeOpenMode(media.item?.openMode) === OPEN_MODES.POPUP) {
+    if (media?.kind === 'link' && shouldAutoOpenInPopup(media.item)) {
       openFloatingMediaWindow(media.item.url);
     } else {
       setPreviewMedia(media);
     }
   };
+
+  useEffect(() => {
+    if (items && items.length > 0) {
+      prefetchEmbeddabilityForItems(items);
+    }
+  }, [items]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -252,7 +262,7 @@ export default function IntervalListEditor({
                   onEdit={onEditInterval}
                   onDelete={onDeleteInterval}
                   onDuplicate={onDuplicateInterval}
-                  onOpenMedia={setPreviewMedia}
+                  onOpenMedia={handleOpenMedia}
                   isSelected={selectedStandalone.has(index)}
                   onToggleSelect={toggleSelectStandalone}
                 />
@@ -267,6 +277,11 @@ export default function IntervalListEditor({
           media={previewMedia}
           onClose={() => setPreviewMedia(null)}
           onOpenFloating={(url) => {
+            const res = openFloatingMediaWindow(url);
+            if (res.opened) setPreviewMedia(null);
+            return res;
+          }}
+          onAutoFallback={(url) => {
             const res = openFloatingMediaWindow(url);
             if (res.opened) setPreviewMedia(null);
             return res;

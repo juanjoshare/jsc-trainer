@@ -4,10 +4,9 @@ import { compressImageFile, formatFileSize } from '../utils/imageCompressor';
 import { SOUND_OPTIONS } from '../sounds';
 import { normalizeIntervalTools } from '../utils/intervalTools';
 import {
-  OPEN_MODES,
   normalizeIntervalLinks,
   normalizeIntervalAttachments,
-  normalizeOpenMode,
+  shouldAutoOpenInPopup,
   openFloatingMediaWindow
 } from '../utils/intervalMedia';
 import IntervalToolsConfigurator from './IntervalToolsConfigurator';
@@ -407,7 +406,7 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
           onChangeLinks={setLinks}
           onChangeAttachments={setAttachments}
           onPreviewMedia={(media) => {
-            if (media?.kind === 'link' && normalizeOpenMode(media.item?.openMode) === OPEN_MODES.POPUP) {
+            if (media?.kind === 'link' && shouldAutoOpenInPopup(media.item)) {
               openFloatingMediaWindow(media.item.url);
             } else {
               setPreviewMedia(media);
@@ -426,6 +425,16 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
       <EmbeddedMediaModal
         media={previewMedia}
         onClose={() => setPreviewMedia(null)}
+        onOpenFloating={(url) => {
+          const res = openFloatingMediaWindow(url);
+          if (res.opened) setPreviewMedia(null);
+          return res;
+        }}
+        onAutoFallback={(url) => {
+          const res = openFloatingMediaWindow(url);
+          if (res.opened) setPreviewMedia(null);
+          return res;
+        }}
       />
     )}
     </>

@@ -337,6 +337,208 @@ export function openFloatingMediaWindow(rawUrl, existingWin = null) {
   return { opened: true, win, reason: null };
 }
 
+const EMBED_CACHE_KEY = 'jsc_embed_cache_v1';
+const EMBED_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const embedMemoryCache = new Map();
+const inflightEmbedChecks = new Map();
+
+function readStorageEmbedCache() {
+  if (typeof localStorage === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(EMBED_CACHE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeStorageEmbedCache(cacheObj) {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(EMBED_CACHE_KEY, JSON.stringify(cacheObj));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+export function clearEmbeddabilityCache() {
+  embedMemoryCache.clear();
+  inflightEmbedChecks.clear();
+  if (typeof localStorage !== 'undefined') {
+    try {
+      localStorage.removeItem(EMBED_CACHE_KEY);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+export function getCachedEmbeddability(rawUrl, now = Date.now()) {
+  const safeUrl = sanitizeExternalUrl(rawUrl);
+  if (!safeUrl) return null;
+
+  let entry = embedMemoryCache.get(safeUrl);
+  if (!entry) {
+    const stored = readStorageEmbedCache();
+    if (stored[safeUrl]) {
+      entry = stored[safeUrl];
+      embedMemoryCache.set(safeUrl, entry);
+    }
+  }
+
+  if (!entry || typeof entry.embeddable !== 'boolean') return null;
+  if (now - (Number(entry.checkedAt) || 0) > EMBED_CACHE_TTL_MS) {
+    embedMemoryCache.delete(safeUrl);
+    return null;
+  }
+  return {
+    embeddable: entry.embeddable,
+    reason: entry.reason || 'cached',
+    checkedAt: entry.checkedAt
+  };
+}
+
+export function setCachedEmbeddability(rawUrl, result, now = Date.now()) {
+  const safeUrl = sanitizeExternalUrl(rawUrl);
+  if (!safeUrl || !result || typeof result.embeddable !== 'boolean') return null;
+  if (result.reason === 'probe_unavailable') return null;
+
+  const entry = {
+    embeddable: Boolean(result.embeddable),
+    reason: String(result.reason || (result.embeddable ? 'ok' : 'blocked')),
+    checkedAt: now
+  };
+  embedMemoryCache.set(safeUrl, entry);
+
+  const stored = readStorageEmbedCache();
+  stored[safeUrl] = entry;
+  // Cap localStorage footprint to newest 100 entries
+  const keys = Object.keys(stored);
+  if (keys.length > 100) {
+    keys
+      .sort((a, b) => (stored[a]?.checkedAt || 0) - (stored[b]?.checkedAt || 0))
+      .slice(0, keys.length - 100)
+      .forEach((k) => delete stored[k]);
+  }
+  writeStorageEmbedCache(stored);
+  return entry;
+}
+
+export function isUrlKnownNonEmbeddable(rawUrl, now = Date.now()) {
+  const cached = getCachedEmbeddability(rawUrl, now);
+  return Boolean(cached && cached.embeddable === false);
+}
+
+export function shouldAutoOpenInPopup(link, now = Date.now()) {
+  if (!link || !link.url) return false;
+  if (normalizeOpenMode(link.openMode) === OPEN_MODES.POPUP) return true;
+  return isUrlKnownNonEmbeddable(link.url, now);
+}
+
+/**
+ * Queries the backend preflight endpoint (or cache) to verify whether an external webpage
+ * permits iframe embedding (`X-Frame-Options` / `CSP frame-ancestors`).
+ */
+export async function checkUrlEmbeddability(rawUrl, options = {}) {
+  const embed = resolveEmbedInfo(rawUrl);
+  if (!embed.valid) {
+    return { checked: false, embeddable: false, reason: 'invalid_url' };
+  }
+  if (embed.kind !== 'webpage') {
+    return { checked: true, embeddable: true, reason: 'native_embed' };
+  }
+
+  const now = options.now ?? Date.now();
+  if (!options.forceRefresh) {
+    const cached = getCachedEmbeddability(embed.embedUrl, now);
+    if (cached) {
+      return { checked: true, ...cached, cached: true };
+    }
+  }
+
+  const fetchImpl = options.fetchImpl || (typeof fetch === 'function' ? fetch : null);
+  if (!fetchImpl) {
+    return { checked: false, embeddable: null, reason: 'unavailable' };
+  }
+
+  if (inflightEmbedChecks.has(embed.embedUrl)) {
+    return inflightEmbedChecks.get(embed.embedUrl);
+  }
+
+  const promise = (async () => {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), 4500) : null;
+    try {
+      const encoded = encodeURIComponent(embed.embedUrl);
+      const opts = {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+        cache: 'no-store',
+        ...(controller ? { signal: controller.signal } : {})
+      };
+      let res = await fetchImpl(`/api/share?action=checkEmbed&url=${encoded}`, opts);
+      if (res && res.status === 404) {
+        res = await fetchImpl(`/api/share.ashx?action=checkEmbed&url=${encoded}`, opts);
+      }
+      if (!res || !res.ok) {
+        return { checked: false, embeddable: null, reason: 'unavailable' };
+      }
+      const data = await res.json().catch(() => null);
+      if (!data || !data.success || typeof data.embeddable !== 'boolean') {
+        return { checked: false, embeddable: null, reason: 'unavailable' };
+      }
+      if (data.reason === 'probe_unavailable') {
+        return { checked: false, embeddable: null, reason: 'probe_unavailable' };
+      }
+      const entry = setCachedEmbeddability(embed.embedUrl, data, now);
+      return {
+        checked: true,
+        embeddable: entry ? entry.embeddable : Boolean(data.embeddable),
+        reason: data.reason || 'ok',
+        statusCode: data.statusCode
+      };
+    } catch {
+      return { checked: false, embeddable: null, reason: 'unavailable' };
+    } finally {
+      if (timer) clearTimeout(timer);
+      inflightEmbedChecks.delete(embed.embedUrl);
+    }
+  })();
+
+  inflightEmbedChecks.set(embed.embedUrl, promise);
+  return promise;
+}
+
+export function collectWebpageUrlsFromTree(items, outSet = new Set()) {
+  if (!Array.isArray(items)) return outSet;
+  for (const item of items) {
+    if (!item || typeof item !== 'object') continue;
+    if (Array.isArray(item.links)) {
+      for (const lnk of item.links) {
+        if (!lnk || normalizeOpenMode(lnk.openMode) === OPEN_MODES.POPUP) continue;
+        const embed = resolveEmbedInfo(lnk.url);
+        if (embed.valid && embed.kind === 'webpage') {
+          outSet.add(embed.embedUrl);
+        }
+      }
+    }
+    if (Array.isArray(item.items)) {
+      collectWebpageUrlsFromTree(item.items, outSet);
+    }
+  }
+  return outSet;
+}
+
+export function prefetchEmbeddabilityForItems(items, options = {}) {
+  const urls = [...collectWebpageUrlsFromTree(items)]
+    .filter((u) => !getCachedEmbeddability(u))
+    .slice(0, 8);
+  if (urls.length === 0) return Promise.resolve([]);
+  return Promise.allSettled(urls.map((u) => checkUrlEmbeddability(u, options)));
+}
+
 /**
  * Returns the first media resource configured to open automatically when an interval starts.
  */
