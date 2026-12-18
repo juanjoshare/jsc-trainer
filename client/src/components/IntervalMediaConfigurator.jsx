@@ -5,13 +5,17 @@ import {
   MAX_INTERVAL_LINKS,
   MAX_INTERVAL_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
+  OPEN_MODES,
+  normalizeOpenMode,
   sanitizeExternalUrl,
   deriveLinkTitle,
   resolveEmbedInfo,
-  readFileAsAttachment
+  readFileAsAttachment,
+  openFloatingMediaWindow
 } from '../utils/intervalMedia';
 import {
   ChevronDownIcon,
+  ExternalLinkIcon,
   EyeIcon,
   FileTextIcon,
   GlobeIcon,
@@ -39,10 +43,14 @@ export default function IntervalMediaConfigurator({
   const [urlInput, setUrlInput] = useState('');
   const [titleInput, setTitleInput] = useState('');
   const [autoOpenNewLink, setAutoOpenNewLink] = useState(false);
+  const [openModeNewLink, setOpenModeNewLink] = useState(OPEN_MODES.EMBEDDED);
   const [mediaError, setMediaError] = useState('');
   const [readingFile, setReadingFile] = useState(false);
 
   const hasAutoOpen = links.some((l) => l.autoOpen) || attachments.some((a) => a.autoOpen);
+  const hasEmbeddedWebpage = links.some(
+    (l) => normalizeOpenMode(l.openMode) === OPEN_MODES.EMBEDDED && resolveEmbedInfo(l.url).kind === 'webpage'
+  );
   const totalCount = links.length + attachments.length;
 
   const setExclusiveAutoOpen = (kind, targetId, nextVal) => {
@@ -80,7 +88,8 @@ export default function IntervalMediaConfigurator({
       id: newId,
       url: safeUrl,
       title: deriveLinkTitle(safeUrl, titleInput),
-      autoOpen: Boolean(autoOpenNewLink)
+      autoOpen: Boolean(autoOpenNewLink),
+      openMode: normalizeOpenMode(openModeNewLink)
     };
 
     const nextLinks = autoOpenNewLink
@@ -95,6 +104,23 @@ export default function IntervalMediaConfigurator({
     setUrlInput('');
     setTitleInput('');
     setAutoOpenNewLink(false);
+    setOpenModeNewLink(OPEN_MODES.EMBEDDED);
+  };
+
+  const handleToggleLinkOpenMode = (linkId) => {
+    onChangeLinks(
+      links.map((l) =>
+        l.id === linkId
+          ? {
+              ...l,
+              openMode:
+                normalizeOpenMode(l.openMode) === OPEN_MODES.POPUP
+                  ? OPEN_MODES.EMBEDDED
+                  : OPEN_MODES.POPUP
+            }
+          : l
+      )
+    );
   };
 
   const handleRemoveLink = (linkId) => {
@@ -206,15 +232,31 @@ export default function IntervalMediaConfigurator({
             </div>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '.82rem', color: 'var(--text-2)', cursor: 'pointer', minHeight: 36 }}>
-                <input
-                  type="checkbox"
-                  checked={autoOpenNewLink}
-                  onChange={(e) => setAutoOpenNewLink(e.target.checked)}
-                  style={{ accentColor: 'var(--primary)' }}
-                />
-                <span>⚡ {t('Media.AutoOpenOnStart') || 'Open automatically when interval starts'}</span>
-              </label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '.82rem', color: 'var(--text-2)', cursor: 'pointer', minHeight: 36 }}>
+                  <input
+                    type="checkbox"
+                    checked={autoOpenNewLink}
+                    onChange={(e) => setAutoOpenNewLink(e.target.checked)}
+                    style={{ accentColor: 'var(--primary)' }}
+                  />
+                  <span>⚡ {t('Media.AutoOpenOnStart') || 'Open automatically when interval starts'}</span>
+                </label>
+
+                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '.82rem', color: 'var(--text-2)' }}>
+                  <span>{t('Media.OpenModeLabel') || 'Open in:'}</span>
+                  <select
+                    aria-label={t('Media.OpenModeLabel') || 'Open mode'}
+                    className="form-select"
+                    style={{ minHeight: 34, padding: '4px 28px 4px 10px', fontSize: '.82rem', width: 'auto' }}
+                    value={openModeNewLink}
+                    onChange={(e) => setOpenModeNewLink(normalizeOpenMode(e.target.value))}
+                  >
+                    <option value={OPEN_MODES.EMBEDDED}>{t('Media.OpenMode_embedded') || 'Embedded frame'}</option>
+                    <option value={OPEN_MODES.POPUP}>{t('Media.OpenMode_popup') || 'Floating window'}</option>
+                  </select>
+                </label>
+              </div>
 
               <button
                 type="button"
@@ -233,6 +275,7 @@ export default function IntervalMediaConfigurator({
                 {links.map((lnk) => {
                   const embed = resolveEmbedInfo(lnk.url);
                   const isVid = embed.kind === 'video_embed' || embed.kind === 'video_direct';
+                  const isPopup = normalizeOpenMode(lnk.openMode) === OPEN_MODES.POPUP;
                   return (
                     <div
                       key={lnk.id}
@@ -264,7 +307,22 @@ export default function IntervalMediaConfigurator({
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className={`quick-chip${isPopup ? ' active' : ''}`}
+                          style={{ minHeight: 36, padding: '4px 10px', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                          aria-pressed={isPopup}
+                          title={isPopup ? (t('Media.OpenMode_popup') || 'Floating window') : (t('Media.OpenMode_embedded') || 'Embedded frame')}
+                          onClick={() => handleToggleLinkOpenMode(lnk.id)}
+                        >
+                          <ExternalLinkIcon size={13} />
+                          <span>
+                            {isPopup
+                              ? (t('Media.OpenMode_popupShort') || 'Floating')
+                              : (t('Media.OpenMode_embeddedShort') || 'Frame')}
+                          </span>
+                        </button>
                         <button
                           type="button"
                           className={`quick-chip${lnk.autoOpen ? ' active' : ''}`}
@@ -281,10 +339,21 @@ export default function IntervalMediaConfigurator({
                             type="button"
                             className="icon-btn"
                             aria-label={t('Media.PreviewAction') || 'Preview link'}
-                            title={t('Media.PreviewAction') || 'Preview in frame'}
-                            onClick={() => onPreviewMedia({ kind: 'link', item: lnk })}
+                            title={isPopup ? (t('Media.OpenFloating') || 'Open in floating window') : (t('Media.PreviewAction') || 'Preview in frame')}
+                            onClick={() => {
+                              if (isPopup) {
+                                const res = openFloatingMediaWindow(lnk.url);
+                                if (!res.opened) {
+                                  setMediaError(t('Media.PopupBlockedHint') || 'Your browser blocked the floating window. Allow popups for this site or click "Open in floating window".');
+                                } else {
+                                  setMediaError('');
+                                }
+                              } else {
+                                onPreviewMedia({ kind: 'link', item: lnk });
+                              }
+                            }}
                           >
-                            <EyeIcon size={15} />
+                            {isPopup ? <ExternalLinkIcon size={15} /> : <EyeIcon size={15} />}
                           </button>
                         )}
                         <button
@@ -300,6 +369,11 @@ export default function IntervalMediaConfigurator({
                     </div>
                   );
                 })}
+                {hasEmbeddedWebpage && (
+                  <p style={{ fontSize: '.76rem', color: 'var(--text-3)', margin: '2px 0 0' }}>
+                    💡 {t('Media.WebpageTip') || 'Some websites (tabs, articles, music platforms) block embedded frames. Switch a link to "Floating" if it fails to display.'}
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -421,3 +495,4 @@ export default function IntervalMediaConfigurator({
     </div>
   );
 }
+

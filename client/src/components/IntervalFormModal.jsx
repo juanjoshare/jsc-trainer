@@ -3,7 +3,13 @@ import { useConfig } from '../contexts/ConfigContext';
 import { compressImageFile, formatFileSize } from '../utils/imageCompressor';
 import { SOUND_OPTIONS } from '../sounds';
 import { normalizeIntervalTools } from '../utils/intervalTools';
-import { normalizeIntervalLinks, normalizeIntervalAttachments } from '../utils/intervalMedia';
+import {
+  OPEN_MODES,
+  normalizeIntervalLinks,
+  normalizeIntervalAttachments,
+  normalizeOpenMode,
+  openFloatingMediaWindow
+} from '../utils/intervalMedia';
 import IntervalToolsConfigurator from './IntervalToolsConfigurator';
 import IntervalMediaConfigurator from './IntervalMediaConfigurator';
 import EmbeddedMediaModal from './EmbeddedMediaModal';
@@ -400,7 +406,13 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
           attachments={attachments}
           onChangeLinks={setLinks}
           onChangeAttachments={setAttachments}
-          onPreviewMedia={setPreviewMedia}
+          onPreviewMedia={(media) => {
+            if (media?.kind === 'link' && normalizeOpenMode(media.item?.openMode) === OPEN_MODES.POPUP) {
+              openFloatingMediaWindow(media.item.url);
+            } else {
+              setPreviewMedia(media);
+            }
+          }}
         />
 
         {/* Optional Interval Tools */}

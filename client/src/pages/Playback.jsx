@@ -41,7 +41,12 @@ import {
 } from '../utils/nativePlatform';
 import { adsService } from '../services/adsService';
 import { trackProductEvent, ANALYTICS_EVENTS } from '../services/analyticsService';
-import { getAutoOpenMediaItem } from '../utils/intervalMedia';
+import {
+  OPEN_MODES,
+  getAutoOpenMediaItem,
+  normalizeOpenMode,
+  openFloatingMediaWindow
+} from '../utils/intervalMedia';
 import EmbeddedMediaModal from '../components/EmbeddedMediaModal';
 import IntervalResourceChips from '../components/IntervalResourceChips';
 import Modal from '../components/Modal';
@@ -59,7 +64,8 @@ import {
   UnlockIcon,
   CloseIcon,
   SaveIcon,
-  CheckIcon
+  CheckIcon,
+  ExternalLinkIcon
 } from '../components/Icons';
 
 export default function Playback() {
@@ -105,6 +111,7 @@ export default function Playback() {
   const [isLocked, setIsLocked] = useState(false);
   const [showEndConfirm, setShowEndConfirm] = useState(false);
   const [activeEmbeddedMedia, setActiveEmbeddedMedia] = useState(null);
+  const [blockedPopupMedia, setBlockedPopupMedia] = useState(null);
   const [flash, setFlash] = useState(null);
   const [startedAtIso, setStartedAtIso] = useState(null);
   const [completedAtIso, setCompletedAtIso] = useState(null);
@@ -122,6 +129,74 @@ export default function Playback() {
   repCountsRef.current = repCountsByIdx;
   const mediaAutoOpenedRef = useRef(false);
   const lastAutoOpenKeyRef = useRef(null);
+  const popupWindowRef = useRef(null);
+  const popupAutoOpenedRef = useRef(false);
+
+  const closePopupIfAutoOpened = useCallback(() => {
+    if (popupAutoOpenedRef.current && popupWindowRef.current && !popupWindowRef.current.closed) {
+      try {
+        popupWindowRef.current.close();
+      } catch {
+        // Ignore cross-origin close error
+      }
+      popupWindowRef.current = null;
+    }
+    popupAutoOpenedRef.current = false;
+    setBlockedPopupMedia(null);
+  }, []);
+
+  const openMediaResource = useCallback(
+    (media, { isAuto = false } = {}) => {
+      if (!media || !media.item) return false;
+      const isPopup =
+        media.kind === 'link' && normalizeOpenMode(media.item.openMode) === OPEN_MODES.POPUP;
+      if (isPopup) {
+        if (mediaAutoOpenedRef.current) {
+          mediaAutoOpenedRef.current = false;
+          setActiveEmbeddedMedia(null);
+        }
+        const res = openFloatingMediaWindow(media.item.url, popupWindowRef.current);
+        if (res.opened) {
+          popupWindowRef.current = res.win;
+          popupAutoOpenedRef.current = Boolean(isAuto);
+          setBlockedPopupMedia(null);
+          return true;
+        }
+        popupWindowRef.current = null;
+        popupAutoOpenedRef.current = false;
+        setBlockedPopupMedia(media);
+        return false;
+      }
+
+      closePopupIfAutoOpened();
+      mediaAutoOpenedRef.current = Boolean(isAuto);
+      setActiveEmbeddedMedia(media);
+      return true;
+    },
+    [closePopupIfAutoOpened]
+  );
+
+  const syncAutoOpenForState = useCallback(
+    (nextState, { force = false } = {}) => {
+      if (!nextState || nextState.status !== TIMER_STATUS.RUNNING) return;
+      const idx = nextState.currentIdx;
+      const key = `${idx}`;
+      if (!force && lastAutoOpenKeyRef.current === key) return;
+      lastAutoOpenKeyRef.current = key;
+      const iv = nextState.queue?.[idx];
+      const autoMedia = iv ? getAutoOpenMediaItem(iv) : null;
+      if (autoMedia) {
+        openMediaResource(autoMedia, { isAuto: true });
+      } else {
+        if (mediaAutoOpenedRef.current) {
+          mediaAutoOpenedRef.current = false;
+          setActiveEmbeddedMedia(null);
+        }
+        closePopupIfAutoOpened();
+      }
+    },
+    [openMediaResource, closePopupIfAutoOpened]
+  );
 
   const effectiveSoundVol = muted || config?.soundEnabled === false ? 0 : volume;
   const effectiveVoiceVol = muted || !config?.voiceEnabled ? 0 : config?.voiceVolume ?? volume;
@@ -472,6 +547,7 @@ export default function Playback() {
       const resolved = resolveType(firstIv.type, firstIv.customColor);
       announceInterval(firstIv, queue[1] || null);
       showFlash(resolved.color, firstIv.inSection ? `⚡ ${firstIv.sectionBreadcrumbText}: ${resolved.label}` : resolved.label);
+      syncAutoOpenForState(next, { force: true });
     } else {
       playCountdownTick(effectiveSoundVol, false);
       showFlash('var(--primary)', t('Playback.GetReady') || 'GET READY');
@@ -504,6 +580,7 @@ export default function Playback() {
     const next = restartCurrentInterval(timerStateRef.current, Date.now());
     timerStateRef.current = next;
     setTimerState(next);
+    syncAutoOpenForState(next, { force: true });
   };
 
   const handleSkipInterval = useCallback(() => {
@@ -513,6 +590,7 @@ export default function Playback() {
     timerStateRef.current = next;
     setTimerState(next);
     if (next.status === TIMER_STATUS.DONE) {
+      closePopupIfAutoOpened();
       playComplete(effectiveSoundVol);
       releaseWakeLock();
       clearMediaSession();
@@ -520,8 +598,9 @@ export default function Playback() {
     } else {
       const iv = next.queue[next.currentIdx];
       announceInterval(iv, next.queue[next.currentIdx + 1] || null);
+      syncAutoOpenForState(next);
     }
-  }, [announceInterval, effectiveSoundVol, saveCompletedSession]);
+  }, [announceInterval, effectiveSoundVol, saveCompletedSession, closePopupIfAutoOpened, syncAutoOpenForState]);
 
   const handlePrevInterval = useCallback(() => {
     const cur = timerStateRef.current;
@@ -530,7 +609,8 @@ export default function Playback() {
     setTimerState(next);
     const iv = next.queue[next.currentIdx];
     announceInterval(iv, next.queue[next.currentIdx + 1] || null);
-  }, [announceInterval]);
+    syncAutoOpenForState(next);
+  }, [announceInterval, syncAutoOpenForState]);
 
   const resetToIdle = () => {
     clearInterval(tickerRef.current);
@@ -547,6 +627,7 @@ export default function Playback() {
     mediaAutoOpenedRef.current = false;
     lastAutoOpenKeyRef.current = null;
     setActiveEmbeddedMedia(null);
+    closePopupIfAutoOpened();
     stopSpeaking();
     releaseWakeLock();
     clearMediaSession();
@@ -665,6 +746,7 @@ export default function Playback() {
       lastAutoOpenKeyRef.current = null;
       mediaAutoOpenedRef.current = false;
       setActiveEmbeddedMedia(null);
+      closePopupIfAutoOpened();
       return;
     }
 
@@ -672,19 +754,10 @@ export default function Playback() {
       return;
     }
 
-    const key = `${timerState.currentIdx}`;
-    if (lastAutoOpenKeyRef.current !== key) {
-      lastAutoOpenKeyRef.current = key;
-      const autoMedia = getAutoOpenMediaItem(current);
-      if (autoMedia) {
-        mediaAutoOpenedRef.current = true;
-        setActiveEmbeddedMedia(autoMedia);
-      } else if (mediaAutoOpenedRef.current) {
-        mediaAutoOpenedRef.current = false;
-        setActiveEmbeddedMedia(null);
-      }
-    }
-  }, [timerState.status, timerState.currentIdx, current]);
+    syncAutoOpenForState(timerState);
+  }, [timerState.status, timerState.currentIdx, current, syncAutoOpenForState, closePopupIfAutoOpened]);
+
+  useEffect(() => () => closePopupIfAutoOpened(), [closePopupIfAutoOpened]);
 
   // Randomized reaction_cue scheduler when active interval is RUNNING
   useEffect(() => {
@@ -994,6 +1067,15 @@ export default function Playback() {
             mediaAutoOpenedRef.current = false;
             setActiveEmbeddedMedia(null);
           }}
+          onOpenFloating={(url) => {
+            const res = openFloatingMediaWindow(url, popupWindowRef.current);
+            if (res.opened) {
+              popupWindowRef.current = res.win;
+              popupAutoOpenedRef.current = false;
+              setBlockedPopupMedia(null);
+            }
+            return res;
+          }}
         />
       )}
 
@@ -1168,14 +1250,29 @@ export default function Playback() {
           )}
 
           {!isPrep && (
-            <IntervalResourceChips
-              interval={current}
-              disabled={isLocked}
-              onOpenMedia={(media) => {
-                mediaAutoOpenedRef.current = false;
-                setActiveEmbeddedMedia(media);
-              }}
-            />
+            <>
+              <IntervalResourceChips
+                interval={current}
+                disabled={isLocked}
+                onOpenMedia={(media) => openMediaResource(media, { isAuto: false })}
+              />
+              {blockedPopupMedia?.item && (
+                <div style={{ marginTop: 8, display: 'flex', justifyContent: 'center' }}>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    style={{ minHeight: 44 }}
+                    disabled={isLocked}
+                    onClick={() => openMediaResource(blockedPopupMedia, { isAuto: false })}
+                  >
+                    <ExternalLinkIcon size={15} />
+                    <span>
+                      {(t('Media.OpenFloating') || 'Open in floating window')}: {blockedPopupMedia.item.title}
+                    </span>
+                  </button>
+                </div>
+              )}
+            </>
           )}
 
           <div

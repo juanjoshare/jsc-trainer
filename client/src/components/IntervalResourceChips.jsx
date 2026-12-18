@@ -1,11 +1,13 @@
 import React from 'react';
 import { useConfig } from '../contexts/ConfigContext';
 import {
+  OPEN_MODES,
   normalizeIntervalLinks,
   normalizeIntervalAttachments,
+  normalizeOpenMode,
   resolveEmbedInfo
 } from '../utils/intervalMedia';
-import { FileTextIcon, GlobeIcon, PaperclipIcon, VideoIcon, ZapIcon } from './Icons';
+import { ExternalLinkIcon, FileTextIcon, GlobeIcon, PaperclipIcon, VideoIcon, ZapIcon } from './Icons';
 
 export default function IntervalResourceChips({
   interval,
@@ -65,6 +67,7 @@ export default function IntervalResourceChips({
       {links.map((lnk) => {
         const embed = resolveEmbedInfo(lnk.url);
         const isVideo = embed.kind === 'video_embed' || embed.kind === 'video_direct';
+        const isPopup = normalizeOpenMode(lnk.openMode) === OPEN_MODES.POPUP;
         return (
           <button
             key={lnk.id}
@@ -75,7 +78,7 @@ export default function IntervalResourceChips({
               onOpenMedia?.({ kind: 'link', item: lnk });
             }}
             title={`${lnk.title} — ${lnk.url}`}
-            aria-label={`${t('Media.OpenInFrame') || 'Open'} ${lnk.title}`}
+            aria-label={`${isPopup ? (t('Media.OpenFloating') || 'Open in floating window') : (t('Media.OpenInFrame') || 'Open')} ${lnk.title}`}
           >
             {isVideo ? (
               <VideoIcon size={compact ? 12 : 16} style={{ color: '#2dd4bf', flexShrink: 0 }} />
@@ -85,6 +88,13 @@ export default function IntervalResourceChips({
             <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
               {lnk.title}
             </span>
+            {isPopup && (
+              <ExternalLinkIcon
+                size={compact ? 11 : 14}
+                style={{ color: 'var(--text-3)', flexShrink: 0 }}
+                title={t('Media.OpenMode_popup') || 'Floating window'}
+              />
+            )}
             {lnk.autoOpen && (
               <ZapIcon
                 size={compact ? 11 : 14}
@@ -128,3 +138,4 @@ export default function IntervalResourceChips({
     </div>
   );
 }
+

@@ -3,16 +3,19 @@ import assert from 'node:assert/strict';
 import {
   MAX_INTERVAL_LINKS,
   MAX_INTERVAL_ATTACHMENTS,
+  OPEN_MODES,
   sanitizeExternalUrl,
   resolveEmbedInfo,
   deriveLinkTitle,
+  normalizeOpenMode,
   normalizeIntervalLinks,
   normalizeIntervalAttachments,
   cloneIntervalLinksFreshIds,
   cloneIntervalAttachmentsFreshIds,
   resolveAttachmentPreviewKind,
   decodeTextDataUrl,
-  getAutoOpenMediaItem
+  getAutoOpenMediaItem,
+  openFloatingMediaWindow
 } from '../../client/src/utils/intervalMedia.js';
 import { normalizeItems, flattenRoutineItems } from '../../client/src/utils/routineCalculations.js';
 import {
@@ -199,3 +202,57 @@ test('links and attachments persist through normalizeItems, flattenRoutineItems,
   assert.equal(nextTree[0].items[0].links[0].title, 'Updated Video');
   assert.equal(nextTree[1].items[0].links[0].title, 'Demo Squat');
 });
+
+test('openMode supports embedded/popup normalization, template diffing, CSV roundtrip, and safe floating window fallback', () => {
+  assert.equal(normalizeOpenMode(undefined), OPEN_MODES.EMBEDDED);
+  assert.equal(normalizeOpenMode('bogus'), OPEN_MODES.EMBEDDED);
+  assert.equal(normalizeOpenMode('popup'), OPEN_MODES.POPUP);
+
+  const links = normalizeIntervalLinks([
+    { url: 'https://www.songsterr.com/a/wsa/metallica-blackened-tab-s516', title: 'Blackened Tab', autoOpen: true, openMode: 'popup' },
+    { url: 'https://youtu.be/dQw4w9WgXcQ', title: 'Demo' }
+  ]);
+  assert.equal(links[0].openMode, OPEN_MODES.POPUP);
+  assert.equal(links[1].openMode, OPEN_MODES.EMBEDDED);
+
+  const tpl = {
+    id: 'tpl-popup',
+    name: 'Guitar Practice',
+    repetitions: 1,
+    restBetweenRepsSec: 0,
+    restAfterSectionSec: 0,
+    version: 1,
+    items: [{ id: 't1', itemType: 'interval', duration: 60, unit: 'seconds', type: 'work', description: 'Riff', links }]
+  };
+  const linked = {
+    id: 'sec-popup',
+    itemType: 'section',
+    name: 'Guitar Practice',
+    repetitions: 1,
+    restBetweenRepsSec: 0,
+    restAfterSectionSec: 0,
+    sourceTemplateId: 'tpl-popup',
+    sourceTemplateVersion: 1,
+    items: [{ id: 'l1', itemType: 'interval', duration: 60, unit: 'seconds', type: 'work', description: 'Riff', links: cloneIntervalLinksFreshIds(links) }]
+  };
+  assert.equal(areSectionStructuresEqual(linked, tpl), true);
+
+  // Switching openMode from popup to embedded breaks equality for template propagation/unlink detection
+  const toggled = {
+    ...linked,
+    items: [{ ...linked.items[0], links: [{ ...linked.items[0].links[0], openMode: OPEN_MODES.EMBEDDED }, linked.items[0].links[1]] }]
+  };
+  assert.equal(areSectionStructuresEqual(toggled, tpl), false);
+
+  // CSV roundtrip preserves openMode
+  const csv = exportRoutineToCSV({ name: 'Songs', items: [linked] });
+  const parsed = parseRoutineFromCSV(csv);
+  assert.equal(parsed.items[0].items[0].links[0].openMode, OPEN_MODES.POPUP);
+  assert.equal(parsed.items[0].items[0].links[1].openMode, OPEN_MODES.EMBEDDED);
+
+  // openFloatingMediaWindow validates unsafe schemes and handles non-browser envs gracefully
+  assert.equal(openFloatingMediaWindow('javascript:alert(1)').opened, false);
+  assert.equal(openFloatingMediaWindow('').opened, false);
+  assert.equal(openFloatingMediaWindow('https://www.songsterr.com/a/wsa/metallica-blackened-tab-s516').opened, false);
+});
+

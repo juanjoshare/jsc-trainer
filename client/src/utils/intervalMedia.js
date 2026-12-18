@@ -6,6 +6,15 @@ export const MAX_INTERVAL_LINKS = 5;
 export const MAX_INTERVAL_ATTACHMENTS = 3;
 export const MAX_ATTACHMENT_BYTES = 750 * 1024; // 750 KB raw file cap
 
+export const OPEN_MODES = {
+  EMBEDDED: 'embedded',
+  POPUP: 'popup'
+};
+
+export function normalizeOpenMode(mode) {
+  return mode === OPEN_MODES.POPUP ? OPEN_MODES.POPUP : OPEN_MODES.EMBEDDED;
+}
+
 const createMediaId = () =>
   typeof crypto !== 'undefined' && crypto.randomUUID
     ? crypto.randomUUID()
@@ -165,7 +174,8 @@ export function normalizeIntervalLinks(rawLinks) {
       id: link.id || createMediaId(),
       url: safeUrl,
       title: deriveLinkTitle(safeUrl, link.title),
-      autoOpen: Boolean(link.autoOpen)
+      autoOpen: Boolean(link.autoOpen),
+      openMode: normalizeOpenMode(link.openMode)
     });
     if (clean.length >= MAX_INTERVAL_LINKS) break;
   }
@@ -204,7 +214,8 @@ export function canonicalizeIntervalLinks(rawLinks) {
   return normalizeIntervalLinks(rawLinks).map((l) => ({
     url: l.url,
     title: l.title,
-    autoOpen: Boolean(l.autoOpen)
+    autoOpen: Boolean(l.autoOpen),
+    openMode: normalizeOpenMode(l.openMode)
   }));
 }
 
@@ -284,6 +295,49 @@ export function readFileAsAttachment(file, options = {}) {
 }
 
 /**
+ * Opens an external http(s) link in a single reusable floating popup window ("jsc_media_window").
+ * If window.open succeeds, strips win.opener while retaining the reference so callers
+ * can focus or close it on subsequent interval changes.
+ */
+export function openFloatingMediaWindow(rawUrl, existingWin = null) {
+  const safeUrl = sanitizeExternalUrl(rawUrl);
+  if (!safeUrl) {
+    return { opened: false, win: existingWin || null, reason: 'invalid_url' };
+  }
+  if (typeof window === 'undefined' || typeof window.open !== 'function') {
+    return { opened: false, win: existingWin || null, reason: 'unavailable' };
+  }
+
+  let win = null;
+  try {
+    win = window.open(
+      safeUrl,
+      'jsc_media_window',
+      'width=1020,height=760,resizable=yes,scrollbars=yes'
+    );
+  } catch {
+    win = null;
+  }
+
+  if (!win || win.closed) {
+    return { opened: false, win: null, reason: 'blocked' };
+  }
+
+  try {
+    win.opener = null;
+  } catch {
+    // Cross-origin restriction on opener assignment is harmless
+  }
+  try {
+    if (typeof win.focus === 'function') win.focus();
+  } catch {
+    // Ignore focus denial
+  }
+
+  return { opened: true, win, reason: null };
+}
+
+/**
  * Returns the first media resource configured to open automatically when an interval starts.
  */
 export function getAutoOpenMediaItem(interval) {
@@ -300,3 +354,4 @@ export function getAutoOpenMediaItem(interval) {
   }
   return null;
 }
+

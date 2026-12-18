@@ -1,15 +1,27 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import Modal from './Modal';
 import { useConfig } from '../contexts/ConfigContext';
 import {
   resolveEmbedInfo,
   resolveAttachmentPreviewKind,
-  decodeTextDataUrl
+  decodeTextDataUrl,
+  openFloatingMediaWindow
 } from '../utils/intervalMedia';
 import { DownloadIcon, ExternalLinkIcon, FileTextIcon, GlobeIcon, ImageIcon, VideoIcon } from './Icons';
 
-export default function EmbeddedMediaModal({ media, remainingBadge = null, onClose }) {
+export default function EmbeddedMediaModal({
+  media,
+  remainingBadge = null,
+  onClose,
+  onOpenFloating = null
+}) {
   const { t } = useConfig();
+  const [popupError, setPopupError] = useState(false);
+
+  useEffect(() => {
+    setPopupError(false);
+  }, [media]);
+
   if (!media || !media.item) return null;
 
   const { kind, item } = media;
@@ -98,11 +110,12 @@ export default function EmbeddedMediaModal({ media, remainingBadge = null, onClo
             src={embed.embedUrl}
             title={title}
             className="media-frame-web"
-            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-presentation"
+            allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+            allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
           />
           <p style={{ fontSize: '.78rem', color: 'var(--text-3)', margin: 0 }}>
-            {t('Media.EmbedHint') || 'If this website restricts embedding inside frames, use "Open in new tab" below.'}
+            {t('Media.EmbedHint') || 'Some websites forbid loading inside frames (X-Frame-Options). If blank or blocked, use "Open in floating window" below.'}
           </p>
         </div>
       );
@@ -223,16 +236,37 @@ export default function EmbeddedMediaModal({ media, remainingBadge = null, onClo
       footer={
         <>
           {externalHref && (
-            <a
-              href={externalHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="btn btn-ghost"
-              style={{ minHeight: 44 }}
-            >
-              <ExternalLinkIcon size={16} />
-              <span>{t('Media.OpenExternal') || 'Open in new tab'}</span>
-            </a>
+            <>
+              <button
+                type="button"
+                className="btn btn-secondary"
+                style={{ minHeight: 44 }}
+                onClick={() => {
+                  const res = onOpenFloating
+                    ? onOpenFloating(externalHref, media)
+                    : openFloatingMediaWindow(externalHref);
+                  if (res && res.opened) {
+                    setPopupError(false);
+                    onClose?.();
+                  } else {
+                    setPopupError(true);
+                  }
+                }}
+              >
+                <ExternalLinkIcon size={16} />
+                <span>{t('Media.OpenFloating') || 'Open in floating window'}</span>
+              </button>
+              <a
+                href={externalHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="btn btn-ghost"
+                style={{ minHeight: 44 }}
+              >
+                <ExternalLinkIcon size={16} />
+                <span>{t('Media.OpenExternal') || 'Open in new tab'}</span>
+              </a>
+            </>
           )}
           {downloadInfo && (
             <a
@@ -251,7 +285,15 @@ export default function EmbeddedMediaModal({ media, remainingBadge = null, onClo
         </>
       }
     >
-      <div className="modal-body">{bodyContent}</div>
+      <div className="modal-body">
+        {bodyContent}
+        {popupError && (
+          <p className="form-error" role="alert" style={{ marginTop: 10, marginBottom: 0 }}>
+            {t('Media.PopupBlockedHint') || 'Your browser blocked the floating window. Allow popups for this site or use "Open in new tab".'}
+          </p>
+        )}
+      </div>
     </Modal>
   );
 }
+

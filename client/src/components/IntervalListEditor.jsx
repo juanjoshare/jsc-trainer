@@ -17,6 +17,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { useConfig } from '../contexts/ConfigContext';
 import { getIntervalToolBadges } from '../utils/intervalTools';
+import { OPEN_MODES, normalizeOpenMode, openFloatingMediaWindow } from '../utils/intervalMedia';
 import SectionItemEditor from './SectionItemEditor';
 import IntervalResourceChips from './IntervalResourceChips';
 import EmbeddedMediaModal from './EmbeddedMediaModal';
@@ -156,6 +157,14 @@ export default function IntervalListEditor({
   const [selectedStandalone, setSelectedStandalone] = useState(new Set());
   const [previewMedia, setPreviewMedia] = useState(null);
 
+  const handleOpenMedia = (media) => {
+    if (media?.kind === 'link' && normalizeOpenMode(media.item?.openMode) === OPEN_MODES.POPUP) {
+      openFloatingMediaWindow(media.item.url);
+    } else {
+      setPreviewMedia(media);
+    }
+  };
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
@@ -228,7 +237,7 @@ export default function IntervalListEditor({
                     onEditInterval={onEditInterval}
                     onDeleteInterval={onDeleteInterval}
                     onDuplicateInterval={onDuplicateInterval}
-                    onOpenMedia={setPreviewMedia}
+                    onOpenMedia={handleOpenMedia}
                     onReorder={onReorder}
                     onReorderAtPath={onReorderAtPath}
                   />
@@ -254,7 +263,15 @@ export default function IntervalListEditor({
       </DndContext>
 
       {previewMedia && (
-        <EmbeddedMediaModal media={previewMedia} onClose={() => setPreviewMedia(null)} />
+        <EmbeddedMediaModal
+          media={previewMedia}
+          onClose={() => setPreviewMedia(null)}
+          onOpenFloating={(url) => {
+            const res = openFloatingMediaWindow(url);
+            if (res.opened) setPreviewMedia(null);
+            return res;
+          }}
+        />
       )}
     </div>
   );
