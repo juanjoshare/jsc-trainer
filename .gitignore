@@ -13,3 +13,5 @@ client/public/App_Data/users/
 client/public/App_Data/.auth_secret
 server/data/v2/
 server/data/.auth_secret
+.agents/skills/**/*.mp4
+.agents/skills/**/dist/*.zip
