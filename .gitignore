@@ -15,3 +15,4 @@ server/data/v2/
 server/data/.auth_secret
 .agents/skills/**/*.mp4
 .agents/skills/**/dist/*.zip
+.agents/skills/impeccable/scripts/bin/
