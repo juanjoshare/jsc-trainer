@@ -47,7 +47,16 @@ import {
   prefetchEmbeddabilityForItems,
   openFloatingMediaWindow
 } from '../utils/intervalMedia';
+import {
+  DEFAULT_PIP_WIDTH,
+  DEFAULT_PIP_HEIGHT,
+  isDocumentPipSupported,
+  routineHasExternalOrNonEmbeddableLinks,
+  openDocumentPipWindow,
+  closeDocumentPipWindow
+} from '../utils/documentPip';
 import EmbeddedMediaModal from '../components/EmbeddedMediaModal';
+import PipMiniTimer from '../components/PipMiniTimer';
 import IntervalResourceChips from '../components/IntervalResourceChips';
 import Modal from '../components/Modal';
 import {
@@ -65,7 +74,8 @@ import {
   CloseIcon,
   SaveIcon,
   CheckIcon,
-  ExternalLinkIcon
+  ExternalLinkIcon,
+  PictureInPictureIcon
 } from '../components/Icons';
 
 export default function Playback() {
@@ -112,6 +122,9 @@ export default function Playback() {
   const [showEndConfirm, setShowEndConfirm] = useState(false);
   const [activeEmbeddedMedia, setActiveEmbeddedMedia] = useState(null);
   const [blockedPopupMedia, setBlockedPopupMedia] = useState(null);
+  const pipSupported = useMemo(() => isDocumentPipSupported(), []);
+  const [pipState, setPipState] = useState(null); // null | { win, container }
+  const pipWinRef = useRef(null);
   const [flash, setFlash] = useState(null);
   const [startedAtIso, setStartedAtIso] = useState(null);
   const [completedAtIso, setCompletedAtIso] = useState(null);
@@ -145,6 +158,49 @@ export default function Playback() {
     setBlockedPopupMedia(null);
   }, []);
 
+  const closePip = useCallback(() => {
+    if (pipWinRef.current) {
+      closeDocumentPipWindow(pipWinRef.current);
+      pipWinRef.current = null;
+    }
+    setPipState(null);
+  }, []);
+
+  const openPip = useCallback(async () => {
+    if (!pipSupported) return false;
+    if (pipWinRef.current && !pipWinRef.current.closed) {
+      try {
+        pipWinRef.current.focus?.();
+      } catch {
+        // ignore focus error
+      }
+      return true;
+    }
+    const res = await openDocumentPipWindow({
+      width: DEFAULT_PIP_WIDTH,
+      height: DEFAULT_PIP_HEIGHT,
+      title: routine?.name ? `${routine.name} · JSCTrainer` : 'JSCTrainer Mini-Timer',
+      onClose: () => {
+        pipWinRef.current = null;
+        setPipState(null);
+      }
+    });
+    if (res.opened) {
+      pipWinRef.current = res.win;
+      setPipState({ win: res.win, container: res.container });
+      return true;
+    }
+    return false;
+  }, [pipSupported, routine?.name]);
+
+  const togglePip = useCallback(() => {
+    if (pipWinRef.current && !pipWinRef.current.closed) {
+      closePip();
+    } else {
+      openPip();
+    }
+  }, [closePip, openPip]);
+
   const openMediaResource = useCallback(
     (media, { isAuto = false } = {}) => {
       if (!media || !media.item) return false;
@@ -154,7 +210,11 @@ export default function Playback() {
           mediaAutoOpenedRef.current = false;
           setActiveEmbeddedMedia(null);
         }
-        const res = openFloatingMediaWindow(media.item.url, popupWindowRef.current);
+        const winSize = pipSupported ? { width: 1220, height: 840 } : undefined;
+        const res = openFloatingMediaWindow(media.item.url, popupWindowRef.current, winSize);
+        if (pipSupported && (!pipWinRef.current || pipWinRef.current.closed)) {
+          openPip();
+        }
         if (res.opened) {
           popupWindowRef.current = res.win;
           popupAutoOpenedRef.current = Boolean(isAuto);
@@ -172,7 +232,7 @@ export default function Playback() {
       setActiveEmbeddedMedia(media);
       return true;
     },
-    [closePopupIfAutoOpened]
+    [closePopupIfAutoOpened, pipSupported, openPip]
   );
 
   // Prefetch embeddability headers for webpage links so popup fallback is instant & gesture-safe
@@ -333,8 +393,9 @@ export default function Playback() {
       releaseWakeLock();
       clearMediaSession();
       stopNativeWorkoutService();
+      closePip();
     };
-  }, [id, navigate]);
+  }, [id, navigate, closePip]);
 
   const processEvents = useCallback(
     (events, nextState) => {
@@ -535,6 +596,11 @@ export default function Playback() {
     timerStateRef.current = next;
     setTimerState(next);
 
+    // Auto-launch Document PiP Mini-Timer on Start (user gesture) when routine uses external/non-embeddable links
+    if (pipSupported && routineHasExternalOrNonEmbeddableLinks(queue) && (!pipWinRef.current || pipWinRef.current.closed)) {
+      openPip();
+    }
+
     const firstIv = queue[0];
     trackProductEvent(ANALYTICS_EVENTS.ROUTINE_STARTED, {
       category: routine?.category || routine?.activity || 'custom',
@@ -634,6 +700,7 @@ export default function Playback() {
     lastAutoOpenKeyRef.current = null;
     setActiveEmbeddedMedia(null);
     closePopupIfAutoOpened();
+    closePip();
     stopSpeaking();
     releaseWakeLock();
     clearMediaSession();
@@ -753,6 +820,9 @@ export default function Playback() {
       mediaAutoOpenedRef.current = false;
       setActiveEmbeddedMedia(null);
       closePopupIfAutoOpened();
+      if (timerState.status === TIMER_STATUS.DONE) {
+        closePip();
+      }
       return;
     }
 
@@ -761,9 +831,23 @@ export default function Playback() {
     }
 
     syncAutoOpenForState(timerState);
-  }, [timerState.status, timerState.currentIdx, current, syncAutoOpenForState, closePopupIfAutoOpened]);
+  }, [timerState.status, timerState.currentIdx, current, syncAutoOpenForState, closePopupIfAutoOpened, closePip]);
 
-  useEffect(() => () => closePopupIfAutoOpened(), [closePopupIfAutoOpened]);
+  useEffect(() => () => {
+    closePopupIfAutoOpened();
+    closePip();
+  }, [closePopupIfAutoOpened, closePip]);
+
+  // Keep Document PiP theme synchronized if user switches theme
+  useEffect(() => {
+    if (pipState?.win && !pipState.win.closed && config?.theme) {
+      try {
+        pipState.win.document.documentElement.setAttribute('data-theme', config.theme);
+      } catch {
+        // ignore
+      }
+    }
+  }, [pipState, config?.theme]);
 
   // Randomized reaction_cue scheduler when active interval is RUNNING
   useEffect(() => {
@@ -1074,7 +1158,11 @@ export default function Playback() {
             setActiveEmbeddedMedia(null);
           }}
           onOpenFloating={(url) => {
-            const res = openFloatingMediaWindow(url, popupWindowRef.current);
+            const winSize = pipSupported ? { width: 1220, height: 840 } : undefined;
+            const res = openFloatingMediaWindow(url, popupWindowRef.current, winSize);
+            if (pipSupported && (!pipWinRef.current || pipWinRef.current.closed)) {
+              openPip();
+            }
             if (res.opened) {
               popupWindowRef.current = res.win;
               popupAutoOpenedRef.current = false;
@@ -1084,7 +1172,11 @@ export default function Playback() {
           }}
           onAutoFallback={(url, fallbackMedia) => {
             const wasAuto = mediaAutoOpenedRef.current;
-            const res = openFloatingMediaWindow(url, popupWindowRef.current);
+            const winSize = pipSupported ? { width: 1220, height: 840 } : undefined;
+            const res = openFloatingMediaWindow(url, popupWindowRef.current, winSize);
+            if (pipSupported && (!pipWinRef.current || pipWinRef.current.closed)) {
+              openPip();
+            }
             if (res.opened) {
               popupWindowRef.current = res.win;
               popupAutoOpenedRef.current = wasAuto;
@@ -1096,6 +1188,69 @@ export default function Playback() {
             }
             return res;
           }}
+        />
+      )}
+
+      {pipState?.container && (
+        <PipMiniTimer
+          container={pipState.container}
+          routineName={routine.name}
+          status={timerState.status}
+          isPrep={isPrep}
+          remainingSec={remainingSec}
+          intervalPct={intervalPct}
+          current={current}
+          currentResolved={currentResolved}
+          nextIv={nextIv}
+          nextResolved={nextResolved}
+          currentIdx={timerState.currentIdx}
+          totalIntervals={queue.length}
+          muted={muted}
+          onToggleMute={() => setMuted((m) => !m)}
+          activeMetronome={activeMetronome}
+          effectiveMetronomeBpm={effectiveMetronomeBpm}
+          metronomeMuted={metronomeMuted}
+          activeBeat={activeBeat}
+          onDecreaseBpm={() =>
+            activeMetronome &&
+            setBpmOverrides((prev) => ({
+              ...prev,
+              [timerState.currentIdx]: clampBpm((prev[timerState.currentIdx] ?? activeMetronome.config.bpm) - 5)
+            }))
+          }
+          onIncreaseBpm={() =>
+            activeMetronome &&
+            setBpmOverrides((prev) => ({
+              ...prev,
+              [timerState.currentIdx]: clampBpm((prev[timerState.currentIdx] ?? activeMetronome.config.bpm) + 5)
+            }))
+          }
+          onToggleMetronomeMute={() => setMetronomeMuted((m) => !m)}
+          onStart={handleStart}
+          onPause={handlePause}
+          onResume={handleResume}
+          onPrev={handlePrevInterval}
+          onSkip={handleSkipInterval}
+          onRestart={handleRestartInterval}
+          onOpenLink={(lnk) => {
+            const isPopup = shouldAutoOpenInPopup(lnk);
+            openMediaResource({ kind: 'link', item: lnk }, { isAuto: false });
+            if (!isPopup) {
+              try {
+                window.focus();
+              } catch {
+                // ignore
+              }
+            }
+          }}
+          onFocusApp={() => {
+            try {
+              window.focus();
+            } catch {
+              // ignore
+            }
+          }}
+          t={t}
         />
       )}
 
@@ -1147,6 +1302,19 @@ export default function Playback() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          {pipSupported && (
+            <button
+              type="button"
+              className={`btn playback-touch-btn ${pipState ? 'btn-primary' : 'btn-ghost'}`}
+              onClick={togglePip}
+              aria-pressed={Boolean(pipState)}
+              aria-label={pipState ? (t('Pip.CloseMiniTimer') || 'Close Mini-Timer') : (t('Pip.OpenMiniTimer') || 'Open floating Mini-Timer')}
+              title={pipState ? (t('Pip.CloseMiniTimer') || 'Close Mini-Timer') : (t('Pip.OpenMiniTimer') || 'Open floating Mini-Timer')}
+            >
+              <PictureInPictureIcon size={18} />
+              <span>{t('Pip.ButtonLabel') || 'Mini-Timer'}</span>
+            </button>
+          )}
           <button
             type="button"
             className="btn btn-ghost playback-touch-btn"

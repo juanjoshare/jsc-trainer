@@ -299,7 +299,7 @@ export function readFileAsAttachment(file, options = {}) {
  * If window.open succeeds, strips win.opener while retaining the reference so callers
  * can focus or close it on subsequent interval changes.
  */
-export function openFloatingMediaWindow(rawUrl, existingWin = null) {
+export function openFloatingMediaWindow(rawUrl, existingWin = null, options = {}) {
   const safeUrl = sanitizeExternalUrl(rawUrl);
   if (!safeUrl) {
     return { opened: false, win: existingWin || null, reason: 'invalid_url' };
@@ -308,12 +308,15 @@ export function openFloatingMediaWindow(rawUrl, existingWin = null) {
     return { opened: false, win: existingWin || null, reason: 'unavailable' };
   }
 
+  const width = Math.max(480, Math.round(Number(options.width) || 1020));
+  const height = Math.max(400, Math.round(Number(options.height) || 760));
+
   let win = null;
   try {
     win = window.open(
       safeUrl,
       'jsc_media_window',
-      'width=1020,height=760,resizable=yes,scrollbars=yes'
+      `width=${width},height=${height},resizable=yes,scrollbars=yes`
     );
   } catch {
     win = null;

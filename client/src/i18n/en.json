@@ -692,5 +692,10 @@
   "Media.FrameBlockedBody": "It restricts iframe embedding for security. Open it in a floating window so your workout timer keeps running.",
   "Media.PopupBlockedHint": "Your browser blocked the floating window. Allow popups for this site or use \"Open in floating window\".",
   "Media.DownloadFile": "Download",
-  "Media.OpenInFrame": "Open"
+  "Media.OpenInFrame": "Open",
+  "Pip.ButtonLabel": "Mini-Timer",
+  "Pip.OpenMiniTimer": "Open Always-on-Top Mini-Timer",
+  "Pip.CloseMiniTimer": "Close floating Mini-Timer",
+  "Pip.BackToApp": "Return to JSCTrainer",
+  "Pip.BackToAppShort": "App"
 }

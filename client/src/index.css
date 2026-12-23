@@ -2360,5 +2360,273 @@ textarea:focus-visible,
   background: #fff;
 }
 
+/* ── Document Picture-in-Picture Mini-Timer ─────────────── */
+.pip-body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  overflow: hidden;
+  user-select: none;
+}
+.pip-root {
+  width: 100vw;
+  height: 100vh;
+  display: flex;
+}
+.pip-shell {
+  width: 100%;
+  height: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--surface);
+  border-top: 3px solid var(--interval-color, var(--primary));
+}
+.pip-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.pip-header-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pip-type-badge {
+  font-size: .72rem;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 99px;
+  border: 1px solid transparent;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
+}
+.pip-step-pill {
+  font-size: .72rem;
+  font-weight: 600;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+.pip-focus-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-family: var(--font);
+  font-size: .72rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.pip-focus-btn:hover {
+  border-color: var(--primary);
+  color: var(--primary-text);
+}
+.pip-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 0;
+}
+.pip-timer {
+  font-size: 2.35rem;
+  line-height: 1;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.03em;
+  flex-shrink: 0;
+}
+.pip-meta {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.pip-desc {
+  font-size: .88rem;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.25;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.pip-next {
+  font-size: .74rem;
+  color: var(--text-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pip-next-label {
+  font-weight: 700;
+  color: var(--text-2);
+}
+.pip-progress-track {
+  width: 100%;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--surface-3);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.pip-progress-fill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 0.12s linear;
+}
+.pip-metronome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: .76rem;
+}
+.pip-metronome-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pip-metronome-left strong.is-muted {
+  color: var(--text-3);
+}
+.pip-beats {
+  display: inline-flex;
+  gap: 3px;
+  align-items: center;
+}
+.pip-beat-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  transition: transform 0.08s ease;
+}
+.pip-beat-dot.lit {
+  transform: scale(1.28);
+}
+.pip-metronome-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pip-mini-btn {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-2);
+  border-radius: 6px;
+  padding: 2px 6px;
+  min-height: 24px;
+  font-family: var(--font);
+  font-size: .72rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.pip-mini-btn:hover {
+  border-color: var(--primary);
+  color: var(--text);
+}
+.pip-mini-btn.is-danger {
+  border-color: var(--danger);
+  color: var(--danger-text);
+}
+.pip-links-row {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.pip-links-row::-webkit-scrollbar {
+  display: none;
+}
+.pip-link-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--primary-text);
+  font-family: var(--font);
+  font-size: .72rem;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  max-width: 170px;
+}
+.pip-link-chip:hover {
+  border-color: var(--primary);
+  background: var(--primary-dim);
+}
+.pip-link-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pip-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.pip-ctrl-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: .8rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color var(--transition), background var(--transition);
+}
+.pip-ctrl-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+.pip-ctrl-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.pip-ctrl-primary {
+  flex: 1;
+  background: var(--primary-gradient);
+  border-color: transparent;
+  color: #fff;
+}
+.pip-ctrl-btn.is-danger {
+  border-color: var(--danger);
+  color: var(--danger-text);
+}
+
 
 

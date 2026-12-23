@@ -692,5 +692,10 @@
   "Media.FrameBlockedBody": "La web restringe mostrarse en un iframe por seguridad. Ábrela en una ventana flotante para seguir viendo tu temporizador.",
   "Media.PopupBlockedHint": "Tu navegador bloqueó la ventana flotante. Permite ventanas emergentes en este sitio o pulsa «Abrir en ventana flotante».",
   "Media.DownloadFile": "Descargar",
-  "Media.OpenInFrame": "Abrir"
+  "Media.OpenInFrame": "Abrir",
+  "Pip.ButtonLabel": "Mini-Timer",
+  "Pip.OpenMiniTimer": "Abrir Mini-Timer flotante siempre encima",
+  "Pip.CloseMiniTimer": "Cerrar Mini-Timer flotante",
+  "Pip.BackToApp": "Volver a JSCTrainer",
+  "Pip.BackToAppShort": "App"
 }
