@@ -13,7 +13,7 @@ import {
 } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
 import { getRoutineStats, calculateSubtreeDepth, calculateSectionDuration, formatDuration } from '../utils/routineCalculations';
-import { findRoutinesUsingTemplate } from '../utils/templateLinking';
+import { findRoutinesAffectedByTemplate } from '../utils/templateLinking';
 import ShareRoutineModal from '../components/ShareRoutineModal';
 import ImportRoutineModal from '../components/ImportRoutineModal';
 import Modal from '../components/Modal';
@@ -540,7 +540,7 @@ export default function ManageRoutines({ showToast }) {
                           <span className="routine-row-name">📁 {tpl.name}</span>
                           <span className="section-level-badge">{depthLabel}</span>
                           {(() => {
-                            const linkedCount = findRoutinesUsingTemplate(routines, tpl.id).length;
+                            const linkedCount = findRoutinesAffectedByTemplate(routines, templates, tpl.id).length;
                             return linkedCount > 0 ? (
                               <span
                                 className="section-level-badge"
@@ -637,7 +637,7 @@ export default function ManageRoutines({ showToast }) {
         if (confirmDelete.type === 'template') {
           const targetIds = confirmDelete.mode === 'bulk' ? [...selected] : [confirmDelete.id];
           targetIds.forEach((tplId) => {
-            findRoutinesUsingTemplate(routines, tplId).forEach((r) => linkedMap.set(r.id, r));
+            findRoutinesAffectedByTemplate(routines, templates, tplId).forEach((r) => linkedMap.set(r.id, r));
           });
         }
         const linkedRoutines = Array.from(linkedMap.values());

@@ -1,11 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   getSectionTemplate,
   createSectionTemplate,
   updateSectionTemplate,
   getSectionTemplates,
-  saveSectionAsTemplate,
   deleteSectionTemplate,
   getRoutinesLinkedToTemplate
 } from '../api';
@@ -16,7 +15,19 @@ import SectionTemplatePickerModal from '../components/SectionTemplatePickerModal
 import EditorStickyBar from '../components/EditorStickyBar';
 import { TEMPLATE_CATEGORIES } from '../components/SaveSectionTemplateModal';
 import { getRoutineStats, normalizeItems, calculateSubtreeDepth } from '../utils/routineCalculations';
+import {
+  cloneItemsFreshIds,
+  findAffectedTemplateIds,
+  unlinkSectionAtPath,
+  unlinkTemplateIdInTree
+} from '../utils/templateLinking';
 import { cloneIntervalToolsFreshIds, normalizeIntervalTools } from '../utils/intervalTools';
+import {
+  cloneIntervalLinksFreshIds,
+  cloneIntervalAttachmentsFreshIds,
+  normalizeIntervalLinks,
+  normalizeIntervalAttachments
+} from '../utils/intervalMedia';
 import Modal from '../components/Modal';
 import { CheckIcon } from '../components/Icons';
 
@@ -39,6 +50,8 @@ function cloneSubtreeWithNewIds(item) {
     ...item,
     id: createId(),
     images: Array.isArray(item.images) ? item.images.map((img) => ({ ...img, id: createId() })) : [],
+    links: cloneIntervalLinksFreshIds(item.links || []),
+    attachments: cloneIntervalAttachmentsFreshIds(item.attachments || []),
     tools: cloneIntervalToolsFreshIds(item.tools || [])
   };
 }
@@ -67,6 +80,25 @@ export default function CreateEditTemplate({ showToast }) {
   const [pickerModalOpen, setPickerModalOpen] = useState(false);
   const [pickerTargetPath, setPickerTargetPath] = useState(null);
   const [pickerTargetDepth, setPickerTargetDepth] = useState(0);
+  const [unlinkModal, setUnlinkModal] = useState(null);
+
+  const templatesById = useMemo(() => {
+    const map = {};
+    allTemplates.forEach((tpl) => {
+      if (tpl?.id) map[tpl.id] = tpl;
+    });
+    return map;
+  }, [allTemplates]);
+
+  const disallowedSubTemplateIds = useMemo(() => {
+    if (!isEdit || !id) return new Set();
+    return findAffectedTemplateIds(allTemplates, id);
+  }, [allTemplates, isEdit, id]);
+
+  const availableSubTemplates = useMemo(
+    () => allTemplates.filter((tpl) => tpl && !disallowedSubTemplateIds.has(tpl.id)),
+    [allTemplates, disallowedSubTemplateIds]
+  );
 
   // Modal state for Intervals
   const [modalOpen, setModalOpen] = useState(false);
@@ -178,6 +210,8 @@ export default function CreateEditTemplate({ showToast }) {
       type: iv.type || 'work',
       description: iv.description || '',
       images: Array.isArray(iv.images) ? iv.images : [],
+      links: normalizeIntervalLinks(iv.links),
+      attachments: normalizeIntervalAttachments(iv.attachments),
       tools: normalizeIntervalTools(iv.tools)
     };
 
@@ -235,6 +269,8 @@ export default function CreateEditTemplate({ showToast }) {
           ...src,
           id: createId(),
           images: Array.isArray(src.images) ? src.images.map((img) => ({ ...img, id: createId() })) : [],
+          links: cloneIntervalLinksFreshIds(src.links || []),
+          attachments: cloneIntervalAttachmentsFreshIds(src.attachments || []),
           tools: cloneIntervalToolsFreshIds(src.tools || [])
         };
         container.splice(intervalIdx + 1, 0, clone);
@@ -385,6 +421,11 @@ export default function CreateEditTemplate({ showToast }) {
   };
 
   const handleInsertTemplate = (template) => {
+    if (isEdit && disallowedSubTemplateIds.has(template.id)) {
+      showToast('Cannot insert this template: it would create a circular reference.', 'error');
+      return;
+    }
+
     const tplDepth = calculateSubtreeDepth(template.items || []);
     if (pickerTargetDepth + tplDepth > 3) {
       showToast(`Cannot insert template: total depth (${pickerTargetDepth + tplDepth}) exceeds maximum 3 levels.`, 'error');
@@ -399,7 +440,9 @@ export default function CreateEditTemplate({ showToast }) {
       repetitions: Math.max(1, parseInt(template.repetitions, 10) || 1),
       restBetweenRepsSec: Math.max(0, parseInt(template.restBetweenRepsSec, 10) || 0),
       restAfterSectionSec: Math.max(0, parseInt(template.restAfterSectionSec, 10) || 0),
-      items: (template.items || []).map(cloneSubtreeWithNewIds)
+      sourceTemplateId: template.id,
+      sourceTemplateVersion: Number(template.version) || 1,
+      items: cloneItemsFreshIds(template.items || [])
     };
 
     const nextItems = mutateTree((tree) => {
@@ -419,6 +462,27 @@ export default function CreateEditTemplate({ showToast }) {
     }
   };
 
+  const handleRequestUnlinkSection = (path, section) => {
+    const tpl = templatesById[section.sourceTemplateId];
+    setUnlinkModal({
+      path,
+      sectionName: section.name || 'Section',
+      templateName: tpl?.name || section.name || ''
+    });
+  };
+
+  const handleConfirmUnlinkSection = async () => {
+    if (!unlinkModal) return;
+    const nextItems = unlinkSectionAtPath(itemsRef.current || [], unlinkModal.path);
+    itemsRef.current = nextItems;
+    setItems(nextItems);
+    setUnlinkModal(null);
+    showToast(t('TemplateLink.UnlinkedSuccess') || 'Section unlinked from template.', 'info');
+    if (isEdit) {
+      await persistTemplateNow(nextItems, { stayOnPage: true, allowPropagateModal: false, silent: true });
+    }
+  };
+
   const executeSaveTemplate = async (body, { stayOnPage = false, silent = false } = {}) => {
     setSaving(true);
     try {
@@ -432,8 +496,12 @@ export default function CreateEditTemplate({ showToast }) {
       }
       if (!stayOnPage) {
         navigate('/manage?tab=templates');
-      } else if (!isEdit && savedTpl?.id) {
-        navigate(`/templates/edit/${savedTpl.id}`, { replace: true });
+      } else {
+        const refreshed = await getSectionTemplates().catch(() => null);
+        if (refreshed) setAllTemplates(refreshed);
+        if (!isEdit && savedTpl?.id) {
+          navigate(`/templates/edit/${savedTpl.id}`, { replace: true });
+        }
       }
     } catch (err) {
       showToast(err.message, 'error');
@@ -660,6 +728,8 @@ export default function CreateEditTemplate({ showToast }) {
         {/* List Editor */}
         <IntervalListEditor
           items={items}
+          templatesById={templatesById}
+          onRequestUnlinkSection={handleRequestUnlinkSection}
           onReorder={handleReorder}
           onReorderAtPath={handleReorderAtPath}
           onEditInterval={openEditInterval}
@@ -702,12 +772,15 @@ export default function CreateEditTemplate({ showToast }) {
       {/* Template Picker Modal */}
       {pickerModalOpen && (
         <SectionTemplatePickerModal
-          templates={allTemplates}
+          templates={availableSubTemplates}
           targetDepth={pickerTargetDepth}
           onSelectTemplate={handleInsertTemplate}
           onDeleteTemplate={async (tplId) => {
             try {
               await deleteSectionTemplate(tplId);
+              const nextUnlinked = unlinkTemplateIdInTree(itemsRef.current || [], tplId).items;
+              itemsRef.current = nextUnlinked;
+              setItems(nextUnlinked);
               showToast(t('Toast.SuccessTemplateDeleted') || 'Template deleted.', 'success');
               const updated = await getSectionTemplates();
               setAllTemplates(updated);
@@ -717,6 +790,33 @@ export default function CreateEditTemplate({ showToast }) {
           }}
           onClose={() => setPickerModalOpen(false)}
         />
+      )}
+
+      {/* Unlink Sub-template Confirmation Modal */}
+      {unlinkModal && (
+        <Modal
+          title={t('TemplateLink.UnlinkTitle') || 'Unlink Section from Template?'}
+          size="sm"
+          onClose={() => setUnlinkModal(null)}
+          closeLabel={t('Common.Close') || 'Close'}
+          footer={
+            <>
+              <button type="button" className="btn btn-ghost" onClick={() => setUnlinkModal(null)}>
+                {t('CreateEdit.Cancel')}
+              </button>
+              <button type="button" className="btn btn-danger" onClick={handleConfirmUnlinkSection}>
+                {t('TemplateLink.UnlinkConfirm') || 'Unlink Permanently'}
+              </button>
+            </>
+          }
+        >
+          <div className="modal-body">
+            <p className="confirm-text">
+              {t('TemplateLink.UnlinkBody', { section: unlinkModal.sectionName, template: unlinkModal.templateName }) ||
+                `Section "${unlinkModal.sectionName}" will be permanently detached from template "${unlinkModal.templateName}". Future template edits will not update this block.`}
+            </p>
+          </div>
+        </Modal>
       )}
 
       {/* Floating Sticky Action Bar for Easy Scrolling */}

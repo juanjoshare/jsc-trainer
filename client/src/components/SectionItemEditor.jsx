@@ -387,7 +387,7 @@ export default function SectionItemEditor({
                   type="button"
                   className="nav-account-menu-item"
                   role="menuitem"
-                  onClick={() => { setMenuOpen(false); onSaveSectionAsTemplate(section); }}
+                  onClick={() => { setMenuOpen(false); onSaveSectionAsTemplate(section, path); }}
                 >
                   <SaveIcon size={15} />
                   <span>{t('CreateEdit.SaveAsTemplate')}</span>

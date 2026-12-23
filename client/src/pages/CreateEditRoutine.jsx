@@ -23,7 +23,9 @@ import { getRoutineStats, normalizeItems, calculateSubtreeDepth, validateRoutine
 import {
   collectLinkedSections,
   areSectionStructuresEqual,
-  findRoutinesUsingTemplate,
+  findRoutinesAffectedByTemplate,
+  linkSectionAtPath,
+  cloneItemsFreshIds,
   unlinkSectionAtPath,
   unlinkTemplateIdInTree,
   applyTemplateToRoutineTree,
@@ -110,6 +112,7 @@ export default function CreateEditRoutine({ showToast }) {
   const [allRoutines, setAllRoutines] = useState([]);
   const [saveTemplateModalOpen, setSaveTemplateModalOpen] = useState(false);
   const [sectionToSave, setSectionToSave] = useState(null);
+  const [sectionToSavePath, setSectionToSavePath] = useState(null);
   const [pickerModalOpen, setPickerModalOpen] = useState(false);
   const [pickerTargetPath, setPickerTargetPath] = useState(null); // null = root, or array of indices
   const [pickerTargetDepth, setPickerTargetDepth] = useState(0); // 0 = root, 1 = inside L1, 2 = inside L2
@@ -132,7 +135,7 @@ export default function CreateEditRoutine({ showToast }) {
     const counts = {};
     templates.forEach((tpl) => {
       if (tpl?.id) {
-        counts[tpl.id] = findRoutinesUsingTemplate(allRoutines, tpl.id).length;
+        counts[tpl.id] = findRoutinesAffectedByTemplate(allRoutines, templates, tpl.id).length;
       }
     });
     return counts;
@@ -525,16 +528,33 @@ export default function CreateEditRoutine({ showToast }) {
   };
 
   // ── Section Templates Handling ────────────────────
-  const handleOpenSaveTemplate = (section) => {
+  const handleOpenSaveTemplate = (section, path = null) => {
     setSectionToSave(section);
+    setSectionToSavePath(Array.isArray(path) ? path : null);
     setSaveTemplateModalOpen(true);
   };
 
   const handleConfirmSaveTemplate = async (templateData) => {
-    await saveSectionAsTemplate(templateData);
+    const createdTpl = await saveSectionAsTemplate(templateData);
+    let nextItems = itemsRef.current || [];
+    const hasPath = Array.isArray(sectionToSavePath) && sectionToSavePath.length > 0;
+
+    if (hasPath && createdTpl?.id) {
+      nextItems = linkSectionAtPath(nextItems, sectionToSavePath, createdTpl);
+      itemsRef.current = nextItems;
+      setItems(nextItems);
+      setIsDirty(true);
+    }
+
     showToast(t('Toast.SuccessTemplateSaved') || 'Section template saved!', 'success');
     const updated = await getSectionTemplates();
     setTemplates(updated);
+
+    if (isEdit && hasPath && createdTpl?.id) {
+      await persistRoutineNow(nextItems, { stayOnPage: true, allowLinkModal: false, silent: true });
+      const updatedRoutines = await getRoutines().catch(() => null);
+      if (updatedRoutines) setAllRoutines(updatedRoutines);
+    }
   };
 
   const handleOpenPickerModal = (path = null, depth = 0) => {
@@ -560,7 +580,7 @@ export default function CreateEditRoutine({ showToast }) {
       restAfterSectionSec: Math.max(0, parseInt(template.restAfterSectionSec, 10) || 0),
       sourceTemplateId: template.id,
       sourceTemplateVersion: Number(template.version) || 1,
-      items: (template.items || []).map(cloneSubtreeWithNewIds)
+      items: cloneItemsFreshIds(template.items || [])
     };
 
     const nextItems = mutateTree((tree) => {
@@ -735,11 +755,14 @@ export default function CreateEditRoutine({ showToast }) {
             ...payload,
             propagateToRoutines: false
           });
-          await propagateTemplateToRoutines(updatedTpl, {
+          const propRes = await propagateTemplateToRoutines(updatedTpl, {
             excludeRoutineId: isEdit ? id : null,
             skipSync: true
           });
           workingItems = applyTemplateToRoutineTree(workingItems, updatedTpl).items;
+          for (const cascadedTpl of propRes?.updatedTemplates || []) {
+            workingItems = applyTemplateToRoutineTree(workingItems, cascadedTpl).items;
+          }
         }
       }
 
@@ -846,7 +869,7 @@ export default function CreateEditRoutine({ showToast }) {
           pathKey: ls.path.join('.'),
           section: ls.section,
           template: tpl,
-          otherRoutines: findRoutinesUsingTemplate(latestRoutines, tpl.id, isEdit ? id : null),
+          otherRoutines: findRoutinesAffectedByTemplate(latestRoutines, templates, tpl.id, isEdit ? id : null),
           choice: 'propagate'
         }));
         setLinkDecisionModal({ baseBody, changes, stayOnPage });
@@ -1242,6 +1265,7 @@ export default function CreateEditRoutine({ showToast }) {
           onClose={() => {
             setSaveTemplateModalOpen(false);
             setSectionToSave(null);
+            setSectionToSavePath(null);
           }}
         />
       )}

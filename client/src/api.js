@@ -3,26 +3,28 @@ import {
   stampEntity,
   filterActiveEntities,
   createSyncStatusStore
-} from './utils/syncManager';
-import { LIBRARY_ROUTINES } from './data/routineLibrary';
+} from './utils/syncManager.js';
+import { LIBRARY_ROUTINES } from './data/routineLibrary.js';
 import {
-  findRoutinesUsingTemplate,
-  applyTemplateToRoutineTree,
+  findRoutinesAffectedByTemplate,
+  propagateTemplateCascade,
   unlinkTemplateIdInTree
-} from './utils/templateLinking';
-import { normalizeIntervalTools, cloneIntervalToolsFreshIds } from './utils/intervalTools';
+} from './utils/templateLinking.js';
+import { normalizeIntervalTools, cloneIntervalToolsFreshIds } from './utils/intervalTools.js';
 import {
   normalizeIntervalLinks,
   normalizeIntervalAttachments,
   cloneIntervalLinksFreshIds,
   cloneIntervalAttachmentsFreshIds
-} from './utils/intervalMedia';
+} from './utils/intervalMedia.js';
 
 const AUTH_SESSION_KEY = 'rt_auth_session';
 const AUTH_USER_KEY = 'rt_auth_user';
 
 const syncStatusStore = createSyncStatusStore();
 let syncInFlight = null;
+let localMutationRev = 0;
+let lastPushedRev = -1;
 
 // ── Auth Session Storage Helpers ──────────────────────
 export function getAuthSession() {
@@ -477,6 +479,7 @@ function setPendingCount(count) {
 }
 
 function markPendingChanges() {
+  localMutationRev += 1;
   setPendingCount(getPendingCount() + 1);
 }
 
@@ -496,9 +499,17 @@ export async function syncNow({ forcePush = true, retryCount = 2 } = {}) {
     return null;
   }
 
-  if (syncInFlight) return syncInFlight;
+  const requestedRev = localMutationRev;
 
-  syncInFlight = (async () => {
+  if (syncInFlight) {
+    const prevResult = await syncInFlight.catch(() => null);
+    if ((forcePush && lastPushedRev < requestedRev) || getPendingCount() > 0) {
+      return syncNow({ forcePush: true, retryCount });
+    }
+    return prevResult;
+  }
+
+  const runPromise = (async () => {
     ensureData();
     syncStatusStore.set({ status: 'syncing', lastError: null });
 
@@ -507,7 +518,9 @@ export async function syncNow({ forcePush = true, retryCount = 2 } = {}) {
     const sessionsKey = getKey('sessions');
     const configKey = getKey('config');
 
-    const payload = forcePush
+    const startRev = localMutationRev;
+    const shouldPush = forcePush || getPendingCount() > 0;
+    const payload = shouldPush
       ? {
           routines: getLocal(routinesKey, []),
           sectionTemplates: getLocal(templatesKey, []),
@@ -533,11 +546,21 @@ export async function syncNow({ forcePush = true, retryCount = 2 } = {}) {
         }
 
         const data = await res.json();
+
+        // Guard against overwriting fresh local writes with a stale in-flight response
+        if (localMutationRev !== startRev) {
+          return null;
+        }
+
         if (Array.isArray(data.routines)) setLocal(routinesKey, data.routines);
         if (Array.isArray(data.sectionTemplates)) setLocal(templatesKey, data.sectionTemplates);
         if (Array.isArray(data.sessions)) setLocal(sessionsKey, data.sessions);
         if (data.config && typeof data.config === 'object' && Object.keys(data.config).length > 0) {
           setLocal(configKey, data.config);
+        }
+
+        if (shouldPush) {
+          lastPushedRev = Math.max(lastPushedRev, startRev);
         }
 
         const conflicts = Array.isArray(data.conflicts) ? data.conflicts : [];
@@ -567,10 +590,13 @@ export async function syncNow({ forcePush = true, retryCount = 2 } = {}) {
     });
     return null;
   })().finally(() => {
-    syncInFlight = null;
+    if (syncInFlight === runPromise) {
+      syncInFlight = null;
+    }
   });
 
-  return syncInFlight;
+  syncInFlight = runPromise;
+  return runPromise;
 }
 
 if (typeof window !== 'undefined') {
@@ -959,57 +985,92 @@ export async function updateSectionTemplate(id, body) {
 }
 
 export async function getRoutinesLinkedToTemplate(templateId, excludeRoutineId = null) {
-  const routines = await getRoutines();
-  return findRoutinesUsingTemplate(routines, templateId, excludeRoutineId);
+  const [routines, templates] = await Promise.all([getRoutines(), getSectionTemplates()]);
+  return findRoutinesAffectedByTemplate(routines, templates, templateId, excludeRoutineId);
 }
 
 export async function propagateTemplateToRoutines(updatedTemplate, { excludeRoutineId = null, skipSync = false } = {}) {
   ensureData();
   const rKey = getKey('routines');
+  const tKey = getKey('section_templates');
   const rawRoutines = getLocal(rKey, []);
+  const rawTemplates = getLocal(tKey, []);
   const nowIso = new Date().toISOString();
-  let updatedCount = 0;
 
-  const nextRoutines = rawRoutines.map((r) => {
-    if (!r || r.deletedAt || r.id === excludeRoutineId) return r;
+  const normalizedRoutines = rawRoutines.map((r) => {
+    if (!r || r.deletedAt) return r;
     const rawItems = Array.isArray(r.items)
       ? r.items
       : Array.isArray(r.intervals)
       ? r.intervals.map((iv) => ({ ...iv, itemType: 'interval' }))
       : [];
-    const res = applyTemplateToRoutineTree(normalizeTreeItems(rawItems), updatedTemplate);
-    if (res.changedCount > 0) {
-      updatedCount += 1;
-      return stampEntity(
-        {
-          ...r,
-          items: res.items,
-          intervals: extractFlatIntervals(res.items)
-        },
-        r,
-        nowIso
-      );
-    }
-    return r;
+    return { ...r, items: normalizeTreeItems(rawItems) };
   });
 
-  if (updatedCount > 0) {
+  const normalizedTemplates = rawTemplates.map((tpl) => {
+    if (!tpl || tpl.deletedAt) return tpl;
+    const rawItems = Array.isArray(tpl.items)
+      ? tpl.items
+      : Array.isArray(tpl.intervals)
+      ? tpl.intervals.map((iv) => ({ ...iv, itemType: 'interval' }))
+      : [];
+    return { ...tpl, items: normalizeTreeItems(rawItems) };
+  });
+
+  const cascade = propagateTemplateCascade({
+    templates: normalizedTemplates,
+    routines: normalizedRoutines,
+    updatedTemplate,
+    excludeRoutineId,
+    stampFn: (entity, prev, iso) => stampEntity(entity, prev, iso),
+    nowIso
+  });
+
+  const updatedRoutineIdSet = new Set(cascade.updatedRoutineIds);
+  const nextRoutines = cascade.nextRoutines.map((r) =>
+    r && updatedRoutineIdSet.has(r.id)
+      ? { ...r, intervals: extractFlatIntervals(r.items || []) }
+      : r
+  );
+
+  const updatedTemplateIdSet = new Set(cascade.updatedTemplateIds);
+  const updatedTemplates = cascade.nextTemplates.filter((t) => t && updatedTemplateIdSet.has(t.id));
+
+  let anyUpdated = false;
+  if (cascade.updatedTemplateIds.length > 0) {
+    setLocal(tKey, cascade.nextTemplates);
+    anyUpdated = true;
+  }
+  if (cascade.updatedRoutineIds.length > 0) {
     setLocal(rKey, nextRoutines);
+    anyUpdated = true;
+  }
+
+  if (anyUpdated) {
     markPendingChanges();
     if (!skipSync) {
       await syncNow({ forcePush: true, retryCount: 1 });
     }
   }
-  return { updatedCount };
+
+  return {
+    updatedCount: cascade.updatedRoutineIds.length,
+    updatedTemplateIds: cascade.updatedTemplateIds,
+    updatedRoutineIds: cascade.updatedRoutineIds,
+    updatedTemplates
+  };
 }
 
 export async function unlinkTemplateFromAllRoutines(templateIds, { skipSync = false } = {}) {
   ensureData();
   const rKey = getKey('routines');
+  const tKey = getKey('section_templates');
   const rawRoutines = getLocal(rKey, []);
+  const rawTemplates = getLocal(tKey, []);
   const nowIso = new Date().toISOString();
   const idSet = new Set(Array.isArray(templateIds) ? templateIds : [templateIds]);
   let unlinkedRoutines = 0;
+  let unlinkedTemplates = 0;
 
   const nextRoutines = rawRoutines.map((r) => {
     if (!r || r.deletedAt) return r;
@@ -1034,14 +1095,41 @@ export async function unlinkTemplateFromAllRoutines(templateIds, { skipSync = fa
     return r;
   });
 
+  const nextTemplates = rawTemplates.map((tpl) => {
+    if (!tpl || tpl.deletedAt || idSet.has(tpl.id)) return tpl;
+    const rawItems = Array.isArray(tpl.items)
+      ? tpl.items
+      : Array.isArray(tpl.intervals)
+      ? tpl.intervals.map((iv) => ({ ...iv, itemType: 'interval' }))
+      : [];
+    const res = unlinkTemplateIdInTree(normalizeTreeItems(rawItems), idSet);
+    if (res.unlinkedCount > 0) {
+      unlinkedTemplates += 1;
+      return stampEntity(
+        {
+          ...tpl,
+          items: res.items
+        },
+        tpl,
+        nowIso
+      );
+    }
+    return tpl;
+  });
+
   if (unlinkedRoutines > 0) {
     setLocal(rKey, nextRoutines);
+  }
+  if (unlinkedTemplates > 0) {
+    setLocal(tKey, nextTemplates);
+  }
+  if (unlinkedRoutines > 0 || unlinkedTemplates > 0) {
     markPendingChanges();
     if (!skipSync) {
       await syncNow({ forcePush: true, retryCount: 1 });
     }
   }
-  return { unlinkedRoutines };
+  return { unlinkedRoutines, unlinkedTemplates };
 }
 
 export async function duplicateSectionTemplate(id) {

@@ -1,8 +1,9 @@
 import React, { useState, useRef } from 'react';
 import { useConfig } from '../contexts/ConfigContext';
-import { createRoutine, saveSectionAsTemplate, createSession, updateConfig } from '../api';
+import { createRoutine, saveSectionAsTemplate, updateSectionTemplate, createSession, updateConfig } from '../api';
 import { getRoutineStats } from '../utils/routineCalculations';
 import { parseImportPayload, resolveUniqueRoutineName } from '../utils/routineTransfer';
+import { remapTemplateIdsInTree } from '../utils/templateLinking';
 import Modal from './Modal';
 import { UploadIcon } from './Icons';
 
@@ -46,22 +47,12 @@ export default function ImportRoutineModal({ existingRoutines = [], onImported, 
     try {
       let importedCount = 0;
       const workingList = [...existingRoutines];
+      const templateIdMap = new Map();
+      const createdTemplates = [];
 
-      for (let i = 0; i < parsed.routines.length; i++) {
-        const r = parsed.routines[i];
-        const desiredName = (customNames[i] || r.name || 'Imported Routine').trim();
-        const unique = resolveUniqueRoutineName(desiredName, workingList);
-        const created = await createRoutine({
-          ...r,
-          name: unique.name,
-          imported: true
-        });
-        workingList.push(created);
-        importedCount++;
-      }
-
+      // Import templates first so routines (and nested templates) can remap sourceTemplateId to new IDs
       for (const tpl of parsed.sectionTemplates || []) {
-        await saveSectionAsTemplate({
+        const createdTpl = await saveSectionAsTemplate({
           name: tpl.name,
           description: tpl.description || '',
           category: tpl.category || 'general',
@@ -70,6 +61,49 @@ export default function ImportRoutineModal({ existingRoutines = [], onImported, 
           restAfterSectionSec: tpl.restAfterSectionSec || 0,
           items: tpl.items || []
         });
+        if (tpl.id && createdTpl?.id) {
+          templateIdMap.set(tpl.id, createdTpl.id);
+        }
+        if (createdTpl) {
+          createdTemplates.push(createdTpl);
+        }
+      }
+
+      // Remap nested template references inside imported templates
+      if (templateIdMap.size > 0) {
+        for (const createdTpl of createdTemplates) {
+          const originalJson = JSON.stringify(createdTpl.items || []);
+          const remappedItems = remapTemplateIdsInTree(createdTpl.items || [], templateIdMap);
+          if (JSON.stringify(remappedItems) !== originalJson) {
+            await updateSectionTemplate(createdTpl.id, {
+              name: createdTpl.name,
+              description: createdTpl.description || '',
+              category: createdTpl.category || 'general',
+              repetitions: createdTpl.repetitions || 1,
+              restBetweenRepsSec: createdTpl.restBetweenRepsSec || 0,
+              restAfterSectionSec: createdTpl.restAfterSectionSec || 0,
+              items: remappedItems,
+              propagateToRoutines: false
+            });
+          }
+        }
+      }
+
+      for (let i = 0; i < parsed.routines.length; i++) {
+        const r = parsed.routines[i];
+        const desiredName = (customNames[i] || r.name || 'Imported Routine').trim();
+        const unique = resolveUniqueRoutineName(desiredName, workingList);
+        const remappedItems = templateIdMap.size > 0
+          ? remapTemplateIdsInTree(r.items || [], templateIdMap)
+          : (r.items || []);
+        const created = await createRoutine({
+          ...r,
+          items: remappedItems,
+          name: unique.name,
+          imported: true
+        });
+        workingList.push(created);
+        importedCount++;
       }
 
       if (parsed.kind === 'full_backup') {
