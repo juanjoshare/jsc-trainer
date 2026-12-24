@@ -89,6 +89,12 @@ export default function LoginPage() {
 
       <p className="home-sub">{t('Auth.HeroSubtitle')}</p>
 
+      <div className="login-pillars" style={{ position: 'relative', zIndex: 2 }}>
+        <span className="login-pillar-chip">⚡ {t('Auth.PillarFitness') || 'Fitness & HIIT'}</span>
+        <span className="login-pillar-chip">🎸 {t('Auth.PillarMusic') || 'Metronome & Tabs'}</span>
+        <span className="login-pillar-chip">🛡️ {t('Auth.PillarNoAds') || '0 ads in session'}</span>
+      </div>
+
       {/* If no client ID is configured → show setup instructions prominently */}
       {!hasClientId ? (
         <div className="card" style={{ maxWidth: '520px', width: '100%', position: 'relative', zIndex: 2, textAlign: 'left', margin: '16px 0' }}>

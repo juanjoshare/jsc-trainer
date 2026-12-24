@@ -1,6 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LIBRARY_CATEGORIES, LIBRARY_ROUTINES } from '../../client/src/data/routineLibrary.js';
+import {
+  LIBRARY_CATEGORIES,
+  LIBRARY_DISCIPLINES,
+  LIBRARY_ROUTINES,
+  getRoutineDiscipline,
+  getStarterRoutinesForFocus
+} from '../../client/src/data/routineLibrary.js';
 import { getRoutineStats } from '../../client/src/utils/routineCalculations.js';
 import {
   buildRoutineExportPackage,
@@ -11,8 +17,9 @@ import {
 } from '../../client/src/utils/routineTransfer.js';
 import { generateQrSvgString } from '../../client/src/utils/qrCodeSvg.js';
 
-test('library covers all 12 required categories with valid routines', () => {
-  assert.equal(LIBRARY_CATEGORIES.length, 12);
+test('library covers all 14 categories across fitness, music, and focus with valid routines', () => {
+  assert.equal(LIBRARY_CATEGORIES.length, 14);
+  assert.equal(LIBRARY_DISCIPLINES.length, 4);
   for (const cat of LIBRARY_CATEGORIES) {
     const matches = LIBRARY_ROUTINES.filter((r) => r.category === cat.id);
     assert.ok(matches.length >= 1, `Missing routine for category ${cat.id}`);
@@ -21,7 +28,21 @@ test('library covers all 12 required categories with valid routines', () => {
     const stats = getRoutineStats(r);
     assert.ok(stats.totalSeconds > 0, `Routine ${r.id} must have positive duration`);
     assert.ok(stats.intervalCount > 0, `Routine ${r.id} must have intervals`);
+    assert.ok(['fitness', 'music', 'focus'].includes(getRoutineDiscipline(r)));
   }
+
+  // Tailored starter picks per focus profile
+  const musicStarters = getStarterRoutinesForFocus('music');
+  assert.equal(musicStarters.length, 3);
+  assert.ok(musicStarters.every((r) => getRoutineDiscipline(r) === 'music'));
+
+  const focusStarters = getStarterRoutinesForFocus('focus');
+  assert.equal(focusStarters.length, 3);
+  assert.ok(focusStarters.every((r) => getRoutineDiscipline(r) === 'focus'));
+
+  const allStarters = getStarterRoutinesForFocus('all');
+  assert.equal(allStarters.length, 3);
+  assert.equal(new Set(allStarters.map((r) => getRoutineDiscipline(r))).size, 3);
 });
 
 test('export and import payload detects v1/v2 schemas, rejects invalid files, and avoids duplicate overwrites', () => {

@@ -813,6 +813,74 @@ textarea:focus-visible,
   .victory-progress-strip { grid-template-columns: 1fr; }
 }
 
+/* Dual Positioning: Login Pillars, Focus Profile Selector & Library Disciplines */
+.login-pillars {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 8px;
+  margin-top: 4px;
+}
+.login-pillar-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border);
+  font-size: .8rem; font-weight: 600; color: var(--text-2);
+}
+.focus-bar-inline {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border);
+}
+.focus-bar-label {
+  font-size: .78rem; font-weight: 600; color: var(--text-3); margin-right: 4px;
+}
+.focus-pill-btn {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 5px 11px; border-radius: 999px;
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--text-2); font-size: .78rem; font-weight: 600;
+  font-family: var(--font); cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, color .15s ease;
+}
+.focus-pill-btn:hover { border-color: var(--border-hover); color: var(--text); }
+.focus-pill-btn.active {
+  background: var(--primary-dim); border-color: var(--primary);
+  color: var(--primary-text);
+}
+.focus-cards-grid {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px;
+}
+.focus-choice-card {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 4px;
+  padding: 14px; border-radius: var(--radius);
+  background: var(--surface-2); border: 1px solid var(--border);
+  color: var(--text); text-align: left; cursor: pointer; font-family: var(--font);
+  transition: border-color .15s ease, transform .15s ease, background .15s ease;
+}
+.focus-choice-card:hover { border-color: var(--border-hover); transform: translateY(-1px); }
+.focus-choice-card.selected {
+  border-color: var(--primary); background: var(--primary-dim);
+  box-shadow: var(--shadow-glow);
+}
+.focus-choice-card span:last-child { font-size: .78rem; color: var(--text-2); line-height: 1.35; }
+.focus-choice-icon { font-size: 1.35rem; margin-bottom: 2px; }
+.library-discipline-bar {
+  display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px;
+}
+.discipline-tab-btn {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 9px 14px; border-radius: var(--radius);
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--text-2); font-size: .86rem; font-weight: 600;
+  font-family: var(--font); cursor: pointer;
+  transition: border-color .15s ease, background .15s ease, color .15s ease;
+}
+.discipline-tab-btn:hover { border-color: var(--border-hover); color: var(--text); }
+.discipline-tab-btn.active {
+  background: var(--primary); border-color: var(--primary); color: #fff;
+}
+.discipline-tab-count {
+  font-size: .74rem; padding: 1px 6px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14); font-variant-numeric: tabular-nums;
+}
+
 /* ═══ TOAST ══════════════════════════════════════════ */
 .toast-container {
   position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%) translateY(80px);

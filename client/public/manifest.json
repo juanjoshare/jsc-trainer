@@ -1,14 +1,14 @@
 {
-  "name": "JSCTrainer — Interval Workout Trainer",
+  "name": "JSCTrainer — Interval Training & Practice",
   "short_name": "JSCTrainer",
-  "description": "Create, customize, organize, execute, and share interval training routines.",
+  "description": "Precision interval routines for fitness, guitar/music practice with metronome & tablatures, and mobility or focus.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
   "theme_color": "#0a0a0f",
   "background_color": "#0a0a0f",
-  "categories": ["fitness", "health", "sports"],
+  "categories": ["fitness", "music", "health", "productivity"],
   "icons": [
     {
       "src": "/icons/icon-192.png",

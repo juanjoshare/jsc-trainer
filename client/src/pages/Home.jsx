@@ -5,7 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { getRoutines, getSessions } from '../api';
 import { getRoutineStats } from '../utils/routineCalculations';
 import { computeTrackingAnalytics, isRoutineScheduledOnDate } from '../utils/trackingStats';
-import { LIBRARY_ROUTINES } from '../data/routineLibrary';
+import { LIBRARY_DISCIPLINES, getStarterRoutinesForFocus } from '../data/routineLibrary';
 import AdBanner from '../components/AdBanner';
 import {
   PlayIcon,
@@ -32,11 +32,17 @@ function formatHoursMin(sec) {
 }
 
 export default function Home({ pwaInstallPrompt, onInstallPwa }) {
-  const { t, config } = useConfig();
+  const { t, config, saveConfig } = useConfig();
   const { user } = useAuth();
   const [routines, setRoutines] = useState([]);
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
+  const focusProfile = config?.focusProfile || 'all';
+
+  const handleSelectFocus = (nextFocus) => {
+    if (nextFocus === focusProfile) return;
+    saveConfig({ focusProfile: nextFocus });
+  };
 
   useEffect(() => {
     Promise.all([
@@ -93,7 +99,7 @@ export default function Home({ pwaInstallPrompt, onInstallPwa }) {
     return items.slice(0, 4);
   }, [routines, t]);
 
-  const starterPicks = useMemo(() => LIBRARY_ROUTINES.slice(0, 3), []);
+  const starterPicks = useMemo(() => getStarterRoutinesForFocus(focusProfile), [focusProfile]);
 
   const primaryRoutine = upcomingScheduled[0]?.routine || favoriteRoutines[0] || recentRoutines[0] || routines[0];
   const weekGoal = config?.weeklySessionGoal ?? 3;
@@ -169,6 +175,26 @@ export default function Home({ pwaInstallPrompt, onInstallPwa }) {
             <span>{t('Nav.Library') || 'Library'}</span>
           </Link>
         </div>
+
+        {/* Compact Discipline / Focus Switcher */}
+        <div className="focus-bar-inline" role="group" aria-label={t('Focus.ActiveLabel') || 'Focus'}>
+          <span className="focus-bar-label">{t('Focus.ActiveLabel') || 'Focus'}:</span>
+          {LIBRARY_DISCIPLINES.map((disc) => {
+            const active = focusProfile === disc.id;
+            return (
+              <button
+                key={disc.id}
+                type="button"
+                aria-pressed={active}
+                className={`focus-pill-btn${active ? ' active' : ''}`}
+                onClick={() => handleSelectFocus(disc.id)}
+              >
+                <span aria-hidden="true">{disc.icon}</span>
+                <span>{t(disc.labelKey) || disc.defaultLabel}</span>
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {loading ? (
@@ -186,6 +212,36 @@ export default function Home({ pwaInstallPrompt, onInstallPwa }) {
         </>
       ) : isFirstRun ? (
         <>
+          {/* Focus Profile Picker on First Run */}
+          <div className="card" style={{ marginBottom: 18 }}>
+            <h2 style={{ fontSize: '1.08rem', marginBottom: 4 }}>{t('Focus.PromptTitle') || 'What will you mainly use JSCTrainer for?'}</h2>
+            <p style={{ fontSize: '.85rem', color: 'var(--text-2)', marginBottom: 14 }}>
+              {t('Focus.PromptSubtitle') || 'We tailor your recommended starter routines and library filters (change anytime).'}
+            </p>
+            <div className="focus-cards-grid">
+              {[
+                { id: 'fitness', icon: '⚡', titleKey: 'Focus.Fitness', descKey: 'Focus.FitnessDesc' },
+                { id: 'music', icon: '🎸', titleKey: 'Focus.Music', descKey: 'Focus.MusicDesc' },
+                { id: 'focus', icon: '🌬️', titleKey: 'Focus.MobilityFocus', descKey: 'Focus.MobilityFocusDesc' }
+              ].map((opt) => {
+                const selected = focusProfile === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    aria-pressed={selected}
+                    className={`focus-choice-card${selected ? ' selected' : ''}`}
+                    onClick={() => handleSelectFocus(selected ? 'all' : opt.id)}
+                  >
+                    <span className="focus-choice-icon" aria-hidden="true">{opt.icon}</span>
+                    <strong>{t(opt.titleKey)}</strong>
+                    <span>{t(opt.descKey)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Guided First-Run Onboarding Checklist */}
           <div className="card" style={{ marginBottom: 20 }}>
             <h2 style={{ fontSize: '1.08rem', marginBottom: 4 }}>{t('Dash.StarterPicks') || 'Recommended starter workouts'}</h2>

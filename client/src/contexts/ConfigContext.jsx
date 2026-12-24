@@ -22,6 +22,8 @@ export const DEFAULT_ACTIVITIES = [
   { id: 'boxing', name: 'Boxing' },
   { id: 'strength', name: 'Strength Training' },
   { id: 'cardio', name: 'Cardio' },
+  { id: 'music', name: 'Music & Guitar' },
+  { id: 'focus', name: 'Breathwork & Focus' },
   { id: 'mobility', name: 'Mobility & Stretching' }
 ];
 
@@ -100,6 +102,7 @@ export function ConfigProvider({ children }) {
           confirmOnFinish: data?.confirmOnFinish ?? true,
           weeklySessionGoal: data?.weeklySessionGoal ?? 3,
           weeklyMinutesGoal: data?.weeklyMinutesGoal ?? 90,
+          focusProfile: data?.focusProfile || 'all',
           trainingDaysGoal: Array.isArray(data?.trainingDaysGoal) ? data.trainingDaysGoal : ['mon', 'wed', 'fri'],
           intervalTypes: normalizeIntervalTypes(data?.intervalTypes),
           activities:
@@ -134,6 +137,7 @@ export function ConfigProvider({ children }) {
           confirmOnFinish: true,
           weeklySessionGoal: 3,
           weeklyMinutesGoal: 90,
+          focusProfile: 'all',
           trainingDaysGoal: ['mon', 'wed', 'fri'],
           intervalTypes: DEFAULT_INTERVAL_TYPES.map((it) => ({ ...it })),
           activities: DEFAULT_ACTIVITIES.map((a) => ({ ...a }))

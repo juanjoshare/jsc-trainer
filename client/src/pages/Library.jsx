@@ -1,9 +1,15 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { LIBRARY_CATEGORIES, LIBRARY_ROUTINES } from '../data/routineLibrary';
+import {
+  LIBRARY_CATEGORIES,
+  LIBRARY_DISCIPLINES,
+  LIBRARY_ROUTINES,
+  getRoutineDiscipline
+} from '../data/routineLibrary';
 import { createRoutine, getRoutines } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
 import { getRoutineStats, flattenRoutineItems } from '../utils/routineCalculations';
+import { getIntervalToolBadges } from '../utils/intervalTools';
 import { resolveUniqueRoutineName } from '../utils/routineTransfer';
 import AdBanner from '../components/AdBanner';
 import Modal from '../components/Modal';
@@ -35,17 +41,33 @@ const CATEGORY_ICONS = {
   boxing: TargetIcon,
   strength: DumbbellIcon,
   cardio: ActivityIcon,
+  music: ActivityIcon,
+  focus: WindIcon,
   mobility: WindIcon,
   stretching: WindIcon,
   warmup: SunIcon,
   cooldown: SnowflakeIcon
 };
 
+function getRoutineToolSummary(routine) {
+  const flat = flattenRoutineItems(routine);
+  const seen = new Map();
+  for (const iv of flat) {
+    for (const badge of getIntervalToolBadges(iv)) {
+      if (badge.enabled && !seen.has(badge.type)) {
+        seen.set(badge.type, badge);
+      }
+    }
+  }
+  return [...seen.values()];
+}
+
 export default function Library({ showToast }) {
   const { t, config } = useConfig();
   const navigate = useNavigate();
 
   const [search, setSearch] = useState('');
+  const [discipline, setDiscipline] = useState(() => config?.focusProfile || 'all');
   const [category, setCategory] = useState('all');
   const [difficulty, setDifficulty] = useState('all');
   const [durationFilter, setDurationFilter] = useState('all');
@@ -53,8 +75,30 @@ export default function Library({ showToast }) {
   const [previewRoutine, setPreviewRoutine] = useState(null);
   const [cloningId, setCloningId] = useState(null);
 
+  useEffect(() => {
+    if (config?.focusProfile) {
+      setDiscipline(config.focusProfile);
+      setCategory('all');
+    }
+  }, [config?.focusProfile]);
+
+  const visibleCategories = useMemo(() => {
+    if (discipline === 'all') return LIBRARY_CATEGORIES;
+    return LIBRARY_CATEGORIES.filter((cat) => cat.discipline === discipline);
+  }, [discipline]);
+
+  const disciplineCount = useMemo(() => {
+    const counts = { all: LIBRARY_ROUTINES.length, fitness: 0, music: 0, focus: 0 };
+    for (const r of LIBRARY_ROUTINES) {
+      const d = getRoutineDiscipline(r);
+      counts[d] = (counts[d] || 0) + 1;
+    }
+    return counts;
+  }, []);
+
   const filtered = useMemo(() => {
     return LIBRARY_ROUTINES.filter((r) => {
+      if (discipline !== 'all' && getRoutineDiscipline(r) !== discipline) return false;
       if (category !== 'all' && r.category !== category) return false;
       if (difficulty !== 'all' && r.difficulty !== difficulty) return false;
 
@@ -78,7 +122,7 @@ export default function Library({ showToast }) {
 
       return true;
     });
-  }, [category, difficulty, durationFilter, intervalTypeFilter, search]);
+  }, [discipline, category, difficulty, durationFilter, intervalTypeFilter, search]);
 
   const handleCloneToMyRoutines = async (libRoutine) => {
     setCloningId(libRoutine.id);
@@ -117,30 +161,53 @@ export default function Library({ showToast }) {
         </div>
       </div>
 
-      {/* Category Pills */}
-      <div className="library-category-pills">
-        <button
-          type="button"
-          className={`period-pill ${category === 'all' ? 'active' : ''}`}
-          onClick={() => setCategory('all')}
-        >
-          {t('Common.All') || 'All'} ({LIBRARY_ROUTINES.length})
-        </button>
-        {LIBRARY_CATEGORIES.map((cat) => {
-          const CatIcon = CATEGORY_ICONS[cat.id] || ZapIcon;
-          return (
-            <button
-              key={cat.id}
-              type="button"
-              className={`period-pill ${category === cat.id ? 'active' : ''}`}
-              onClick={() => setCategory(cat.id)}
-            >
-              <CatIcon size={14} />
-              <span>{t(cat.labelKey) || cat.defaultLabel}</span>
-            </button>
-          );
-        })}
+      {/* Discipline Switcher (Fitness / Music / Mobility & Focus) */}
+      <div className="library-discipline-bar" role="tablist" aria-label={t('Focus.ActiveLabel') || 'Focus'}>
+        {LIBRARY_DISCIPLINES.map((disc) => (
+          <button
+            key={disc.id}
+            type="button"
+            role="tab"
+            aria-selected={discipline === disc.id}
+            className={`discipline-tab-btn${discipline === disc.id ? ' active' : ''}`}
+            onClick={() => {
+              setDiscipline(disc.id);
+              setCategory('all');
+            }}
+          >
+            <span aria-hidden="true">{disc.icon}</span>
+            <span>{t(disc.labelKey) || disc.defaultLabel}</span>
+            <span className="discipline-tab-count">{disciplineCount[disc.id] ?? 0}</span>
+          </button>
+        ))}
       </div>
+
+      {/* Category Pills */}
+      {visibleCategories.length > 1 && (
+        <div className="library-category-pills">
+          <button
+            type="button"
+            className={`period-pill ${category === 'all' ? 'active' : ''}`}
+            onClick={() => setCategory('all')}
+          >
+            {t('Common.All') || 'All'} ({disciplineCount[discipline] ?? LIBRARY_ROUTINES.length})
+          </button>
+          {visibleCategories.map((cat) => {
+            const CatIcon = CATEGORY_ICONS[cat.id] || ZapIcon;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                className={`period-pill ${category === cat.id ? 'active' : ''}`}
+                onClick={() => setCategory(cat.id)}
+              >
+                <CatIcon size={14} />
+                <span>{t(cat.labelKey) || cat.defaultLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       {/* Search & Filters */}
       <div className="card" style={{ marginBottom: 20, padding: 14 }}>
@@ -185,14 +252,12 @@ export default function Library({ showToast }) {
         <div className="play-grid">
           {filtered.map((r) => {
             const stats = getRoutineStats(r);
+            const toolBadges = getRoutineToolSummary(r);
             return (
               <div className="play-card" key={r.id}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                   <div className="play-card-name" style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                    {(() => {
-                      const RIcon = CATEGORY_ICONS[r.category] || ZapIcon;
-                      return <RIcon size={17} style={{ color: 'var(--primary-text)' }} />;
-                    })()}
+                    <span aria-hidden="true">{r.icon}</span>
                     <span>{r.name}</span>
                   </div>
                   <span className="section-level-badge" style={{ textTransform: 'capitalize' }}>
@@ -202,6 +267,19 @@ export default function Library({ showToast }) {
                 <p style={{ fontSize: '.85rem', color: 'var(--text-2)', lineHeight: 1.4, margin: '4px 0 8px' }}>
                   {r.description}
                 </p>
+                {toolBadges.length > 0 && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 8 }}>
+                    {toolBadges.map((tb) => (
+                      <span
+                        key={tb.key}
+                        className="interval-image-badge"
+                        style={{ color: tb.color, borderColor: `${tb.color}44`, fontSize: '.74rem' }}
+                      >
+                        {tb.icon} {tb.text}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 <div className="play-card-meta">
                   <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                     <ClockIcon size={13} /> {stats.formattedDuration}
