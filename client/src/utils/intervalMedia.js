@@ -295,9 +295,25 @@ export function readFileAsAttachment(file, options = {}) {
 }
 
 /**
- * Opens an external http(s) link in a single reusable floating popup window ("jsc_media_window").
- * If window.open succeeds, strips win.opener while retaining the reference so callers
- * can focus or close it on subsequent interval changes.
+ * Safely closes an external media tab/window previously opened by JSCTrainer.
+ */
+export function closeFloatingMediaWindow(win) {
+  if (!win) return false;
+  try {
+    if (!win.closed && typeof win.close === 'function') {
+      win.close();
+      return true;
+    }
+  } catch {
+    // Ignore cross-origin close restrictions (e.g. strict COOP)
+  }
+  return false;
+}
+
+/**
+ * Opens an external http(s) link in a single reusable browser tab ("jsc_media_window").
+ * Retains script ownership (does NOT clear win.opener) so JSCTrainer can navigate
+ * the same tab or close it automatically when switching intervals.
  */
 export function openFloatingMediaWindow(rawUrl, existingWin = null, options = {}) {
   const safeUrl = sanitizeExternalUrl(rawUrl);
@@ -328,11 +344,11 @@ export function openFloatingMediaWindow(rawUrl, existingWin = null, options = {}
     return { opened: false, win: null, reason: 'blocked' };
   }
 
-  try {
-    win.opener = null;
-  } catch {
-    // Cross-origin restriction on opener assignment is harmless
+  // If the browser opened a new window instead of reusing existingWin, close the old one cleanly
+  if (existingWin && existingWin !== win) {
+    closeFloatingMediaWindow(existingWin);
   }
+
   try {
     if (typeof win.focus === 'function') win.focus();
   } catch {

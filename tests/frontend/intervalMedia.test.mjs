@@ -16,6 +16,7 @@ import {
   decodeTextDataUrl,
   getAutoOpenMediaItem,
   openFloatingMediaWindow,
+  closeFloatingMediaWindow,
   clearEmbeddabilityCache,
   getCachedEmbeddability,
   setCachedEmbeddability,
@@ -339,5 +340,59 @@ test('embeddability cache, preflight detector, and automatic popup decision work
   assert.equal(prefetchedCount, 1);
   assert.equal(isUrlKnownNonEmbeddable('https://blocked.example.org/tab', 6000), true);
   clearEmbeddabilityCache();
+});
+
+test('openFloatingMediaWindow retains opener for script close/reuse and closes stale prior window', () => {
+  const prevWin = {
+    closed: false,
+    opener: {},
+    closeCalls: 0,
+    close() {
+      this.closeCalls += 1;
+      this.closed = true;
+    }
+  };
+  const newWin = {
+    closed: false,
+    opener: { same: true },
+    focusCalls: 0,
+    closeCalls: 0,
+    focus() {
+      this.focusCalls += 1;
+    },
+    close() {
+      this.closeCalls += 1;
+      this.closed = true;
+    }
+  };
+
+  const origWindow = globalThis.window;
+  let openArgs = null;
+  globalThis.window = {
+    open(...args) {
+      openArgs = args;
+      return newWin;
+    }
+  };
+
+  try {
+    const res = openFloatingMediaWindow('https://www.songsterr.com/a/wsa/test-s1', prevWin);
+    assert.equal(res.opened, true);
+    assert.equal(res.win, newWin);
+    assert.deepEqual(openArgs, ['https://www.songsterr.com/a/wsa/test-s1', 'jsc_media_window']);
+    // Must keep opener intact so Chrome allows closing/reusing on interval change
+    assert.deepEqual(newWin.opener, { same: true });
+    // Previous distinct window must be closed automatically
+    assert.equal(prevWin.closeCalls, 1);
+    assert.equal(prevWin.closed, true);
+
+    // Explicit close helper closes the active window cleanly
+    assert.equal(closeFloatingMediaWindow(res.win), true);
+    assert.equal(newWin.closeCalls, 1);
+    assert.equal(newWin.closed, true);
+    assert.equal(closeFloatingMediaWindow(res.win), false);
+  } finally {
+    globalThis.window = origWindow;
+  }
 });
 

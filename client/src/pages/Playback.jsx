@@ -51,7 +51,8 @@ import {
   getAutoOpenMediaItem,
   shouldAutoOpenInPopup,
   prefetchEmbeddabilityForItems,
-  openFloatingMediaWindow
+  openFloatingMediaWindow,
+  closeFloatingMediaWindow
 } from '../utils/intervalMedia';
 import {
   DEFAULT_PIP_WIDTH,
@@ -193,13 +194,14 @@ export default function Playback() {
   }, []);
 
   const closePopupIfAutoOpened = useCallback(() => {
-    if (popupAutoOpenedRef.current && popupWindowRef.current && !popupWindowRef.current.closed) {
-      try {
-        popupWindowRef.current.close();
-      } catch {
-        // Ignore cross-origin close error
-      }
+    if (popupWindowRef.current) {
+      closeFloatingMediaWindow(popupWindowRef.current);
       popupWindowRef.current = null;
+      try {
+        window.focus();
+      } catch {
+        // ignore focus error
+      }
     }
     popupAutoOpenedRef.current = false;
     setBlockedPopupMedia(null);
