@@ -17,6 +17,11 @@ import {
   checkUrlEmbeddability
 } from '../utils/intervalMedia';
 import {
+  isNativeAndroid,
+  shouldUseNativeEmbeddedWebView,
+  openNativeEmbeddedWebView
+} from '../utils/nativePlatform';
+import {
   ChevronDownIcon,
   ExternalLinkIcon,
   EyeIcon,
@@ -386,7 +391,14 @@ export default function IntervalMediaConfigurator({
                             aria-label={t('Media.PreviewAction') || 'Preview link'}
                             title={shouldAutoOpenInPopup(lnk) ? (t('Media.OpenFloating') || 'Open in floating window') : (t('Media.PreviewAction') || 'Preview in frame')}
                             onClick={() => {
-                              if (shouldAutoOpenInPopup(lnk)) {
+                              const media = { kind: 'link', item: lnk };
+                              if (shouldUseNativeEmbeddedWebView({ isAndroidNative: isNativeAndroid(), media })) {
+                                openNativeEmbeddedWebView({
+                                  url: lnk.url,
+                                  title: lnk.title || '',
+                                  showWorkoutControls: false
+                                });
+                              } else if (shouldAutoOpenInPopup(lnk)) {
                                 const res = openFloatingMediaWindow(lnk.url);
                                 if (!res.opened) {
                                   setMediaError(t('Media.PopupBlockedHint') || 'Your browser blocked the floating window. Allow popups for this site or click "Open in floating window".');
@@ -394,7 +406,7 @@ export default function IntervalMediaConfigurator({
                                   setMediaError('');
                                 }
                               } else {
-                                onPreviewMedia({ kind: 'link', item: lnk });
+                                onPreviewMedia(media);
                               }
                             }}
                           >

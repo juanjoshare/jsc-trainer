@@ -33,6 +33,12 @@ import {
   sendBackgroundNotification
 } from '../utils/wakeLockAndMedia';
 import {
+  isNativeAndroid,
+  shouldUseNativeEmbeddedWebView,
+  openNativeEmbeddedWebView,
+  updateNativeEmbeddedWebViewHeader,
+  closeNativeEmbeddedWebView,
+  addNativeWebViewActionListener,
   startNativeWorkoutService,
   updateNativeWorkoutService,
   stopNativeWorkoutService,
@@ -122,6 +128,7 @@ export default function Playback() {
   const [showEndConfirm, setShowEndConfirm] = useState(false);
   const [activeEmbeddedMedia, setActiveEmbeddedMedia] = useState(null);
   const [blockedPopupMedia, setBlockedPopupMedia] = useState(null);
+  const [nativeWebViewOpen, setNativeWebViewOpen] = useState(false);
   const pipSupported = useMemo(() => isDocumentPipSupported(), []);
   const [pipState, setPipState] = useState(null); // null | { win, container }
   const pipWinRef = useRef(null);
@@ -144,6 +151,27 @@ export default function Playback() {
   const lastAutoOpenKeyRef = useRef(null);
   const popupWindowRef = useRef(null);
   const popupAutoOpenedRef = useRef(false);
+  const nativeWebViewOpenRef = useRef(false);
+  nativeWebViewOpenRef.current = nativeWebViewOpen;
+  const nativeWebViewAutoOpenedRef = useRef(false);
+
+  const closeNativeWebViewIfAutoOpened = useCallback(() => {
+    if (nativeWebViewAutoOpenedRef.current && nativeWebViewOpenRef.current) {
+      closeNativeEmbeddedWebView();
+      nativeWebViewOpenRef.current = false;
+      setNativeWebViewOpen(false);
+    }
+    nativeWebViewAutoOpenedRef.current = false;
+  }, []);
+
+  const closeNativeWebViewNow = useCallback(() => {
+    if (nativeWebViewOpenRef.current || nativeWebViewAutoOpenedRef.current) {
+      closeNativeEmbeddedWebView();
+    }
+    nativeWebViewOpenRef.current = false;
+    nativeWebViewAutoOpenedRef.current = false;
+    setNativeWebViewOpen(false);
+  }, []);
 
   const closePopupIfAutoOpened = useCallback(() => {
     if (popupAutoOpenedRef.current && popupWindowRef.current && !popupWindowRef.current.closed) {
@@ -204,6 +232,46 @@ export default function Playback() {
   const openMediaResource = useCallback(
     (media, { isAuto = false } = {}) => {
       if (!media || !media.item) return false;
+
+      // Native Android Capacitor: render webpages/PDFs/popup links in top-level native WebView
+      // (bypasses X-Frame-Options & CSP frame-ancestors with docked live workout header)
+      if (shouldUseNativeEmbeddedWebView({ isAndroidNative: isNativeAndroid(), media })) {
+        if (mediaAutoOpenedRef.current) {
+          mediaAutoOpenedRef.current = false;
+          setActiveEmbeddedMedia(null);
+        }
+        const curState = timerStateRef.current;
+        const curIv = curState?.queue?.[curState.currentIdx] || null;
+        const prep = curState?.status === TIMER_STATUS.PREP;
+        const resolved = curIv ? resolveType(curIv.type, curIv.customColor) : { label: '', color: '#6c63ff' };
+        const remSec = prep
+          ? Math.ceil((curState?.prepRemainingMs || 0) / 1000)
+          : Math.ceil((curState?.intervalRemainingMs || 0) / 1000);
+        const isPaused = curState?.status !== TIMER_STATUS.RUNNING && curState?.status !== TIMER_STATUS.PREP;
+
+        nativeWebViewAutoOpenedRef.current = Boolean(isAuto);
+        nativeWebViewOpenRef.current = true;
+        setNativeWebViewOpen(true);
+        openNativeEmbeddedWebView({
+          url: media.item.url,
+          title: media.item.title || '',
+          showWorkoutControls: true,
+          timerText: formatTimeMMSS(remSec),
+          intervalLabel: prep
+            ? (t('Playback.GetReady') || 'Get Ready')
+            : (curIv?.description || resolved.label || routine?.name || ''),
+          isPaused,
+          accentColor: prep ? '#fbbf24' : resolved.color
+        }).then((res) => {
+          if (!res?.opened) {
+            nativeWebViewOpenRef.current = false;
+            nativeWebViewAutoOpenedRef.current = false;
+            setNativeWebViewOpen(false);
+          }
+        });
+        return true;
+      }
+
       const isPopup = media.kind === 'link' && shouldAutoOpenInPopup(media.item);
       if (isPopup) {
         if (mediaAutoOpenedRef.current) {
@@ -228,11 +296,12 @@ export default function Playback() {
       }
 
       closePopupIfAutoOpened();
+      closeNativeWebViewIfAutoOpened();
       mediaAutoOpenedRef.current = Boolean(isAuto);
       setActiveEmbeddedMedia(media);
       return true;
     },
-    [closePopupIfAutoOpened, pipSupported, openPip]
+    [closePopupIfAutoOpened, closeNativeWebViewIfAutoOpened, pipSupported, openPip, resolveType, routine?.name, t]
   );
 
   // Prefetch embeddability headers for webpage links so popup fallback is instant & gesture-safe
@@ -259,9 +328,10 @@ export default function Playback() {
           setActiveEmbeddedMedia(null);
         }
         closePopupIfAutoOpened();
+        closeNativeWebViewIfAutoOpened();
       }
     },
-    [openMediaResource, closePopupIfAutoOpened]
+    [openMediaResource, closePopupIfAutoOpened, closeNativeWebViewIfAutoOpened]
   );
 
   const effectiveSoundVol = muted || config?.soundEnabled === false ? 0 : volume;
@@ -393,9 +463,10 @@ export default function Playback() {
       releaseWakeLock();
       clearMediaSession();
       stopNativeWorkoutService();
+      closeNativeWebViewNow();
       closePip();
     };
-  }, [id, navigate, closePip]);
+  }, [id, navigate, closePip, closeNativeWebViewNow]);
 
   const processEvents = useCallback(
     (events, nextState) => {
@@ -700,6 +771,7 @@ export default function Playback() {
     lastAutoOpenKeyRef.current = null;
     setActiveEmbeddedMedia(null);
     closePopupIfAutoOpened();
+    closeNativeWebViewNow();
     closePip();
     stopSpeaking();
     releaseWakeLock();
@@ -782,10 +854,21 @@ export default function Playback() {
       remainingText: remDisplay,
       isPaused: !isPlaying
     });
-  }, [timerState.status, timerState.currentIdx, Math.ceil(timerState.intervalRemainingMs / 1000), queue, routine?.name, resolveType, handleResume, handlePause, handleSkipInterval, handlePrevInterval]);
+    if (nativeWebViewOpen) {
+      updateNativeEmbeddedWebViewHeader({
+        timerText: remDisplay,
+        intervalLabel: timerState.status === TIMER_STATUS.PREP
+          ? (t('Playback.GetReady') || 'Get Ready')
+          : (curIv.description || resolved.label),
+        isPaused: !isPlaying,
+        accentColor: timerState.status === TIMER_STATUS.PREP ? '#fbbf24' : resolved.color
+      });
+    }
+  }, [timerState.status, timerState.currentIdx, Math.ceil(timerState.intervalRemainingMs / 1000), queue, routine?.name, resolveType, handleResume, handlePause, handleSkipInterval, handlePrevInterval, nativeWebViewOpen, t]);
 
   useEffect(() => {
-    let cleanup = () => {};
+    let cleanupWorkout = () => {};
+    let cleanupWebView = () => {};
     addNativeWorkoutActionListener((action) => {
       if (action === 'toggle_pause') {
         if (timerStateRef.current.status === TIMER_STATUS.PAUSED) handleResume();
@@ -794,10 +877,29 @@ export default function Playback() {
         handleSkipInterval();
       }
     }).then((fn) => {
-      cleanup = fn;
+      cleanupWorkout = fn;
     });
-    return () => cleanup();
-  }, [handleResume, handlePause, handleSkipInterval]);
+    addNativeWebViewActionListener((action) => {
+      if (action === 'toggle_pause') {
+        if (timerStateRef.current.status === TIMER_STATUS.PAUSED) handleResume();
+        else if (timerStateRef.current.status === TIMER_STATUS.RUNNING || timerStateRef.current.status === TIMER_STATUS.PREP) handlePause();
+      } else if (action === 'next') {
+        handleSkipInterval();
+      } else if (action === 'prev') {
+        if (timerStateRef.current.currentIdx > 0) handlePrevInterval();
+      } else if (action === 'closed') {
+        nativeWebViewOpenRef.current = false;
+        nativeWebViewAutoOpenedRef.current = false;
+        setNativeWebViewOpen(false);
+      }
+    }).then((fn) => {
+      cleanupWebView = fn;
+    });
+    return () => {
+      cleanupWorkout();
+      cleanupWebView();
+    };
+  }, [handleResume, handlePause, handleSkipInterval, handlePrevInterval]);
 
   const isPrep = timerState.status === TIMER_STATUS.PREP;
   const current = queue[timerState.currentIdx] || null;
@@ -821,6 +923,7 @@ export default function Playback() {
       setActiveEmbeddedMedia(null);
       closePopupIfAutoOpened();
       if (timerState.status === TIMER_STATUS.DONE) {
+        closeNativeWebViewNow();
         closePip();
       }
       return;
@@ -831,12 +934,13 @@ export default function Playback() {
     }
 
     syncAutoOpenForState(timerState);
-  }, [timerState.status, timerState.currentIdx, current, syncAutoOpenForState, closePopupIfAutoOpened, closePip]);
+  }, [timerState.status, timerState.currentIdx, current, syncAutoOpenForState, closePopupIfAutoOpened, closeNativeWebViewNow, closePip]);
 
   useEffect(() => () => {
     closePopupIfAutoOpened();
+    closeNativeWebViewNow();
     closePip();
-  }, [closePopupIfAutoOpened, closePip]);
+  }, [closePopupIfAutoOpened, closeNativeWebViewNow, closePip]);
 
   // Keep Document PiP theme synchronized if user switches theme
   useEffect(() => {

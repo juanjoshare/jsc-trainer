@@ -22,6 +22,11 @@ import {
   prefetchEmbeddabilityForItems,
   openFloatingMediaWindow
 } from '../utils/intervalMedia';
+import {
+  isNativeAndroid,
+  shouldUseNativeEmbeddedWebView,
+  openNativeEmbeddedWebView
+} from '../utils/nativePlatform';
 import SectionItemEditor from './SectionItemEditor';
 import IntervalResourceChips from './IntervalResourceChips';
 import EmbeddedMediaModal from './EmbeddedMediaModal';
@@ -162,7 +167,13 @@ export default function IntervalListEditor({
   const [previewMedia, setPreviewMedia] = useState(null);
 
   const handleOpenMedia = (media) => {
-    if (media?.kind === 'link' && shouldAutoOpenInPopup(media.item)) {
+    if (shouldUseNativeEmbeddedWebView({ isAndroidNative: isNativeAndroid(), media })) {
+      openNativeEmbeddedWebView({
+        url: media.item.url,
+        title: media.item.title || '',
+        showWorkoutControls: false
+      });
+    } else if (media?.kind === 'link' && shouldAutoOpenInPopup(media.item)) {
       openFloatingMediaWindow(media.item.url);
     } else {
       setPreviewMedia(media);

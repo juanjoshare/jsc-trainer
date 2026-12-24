@@ -1,9 +1,37 @@
 import { Capacitor, registerPlugin } from '@capacitor/core';
+import {
+  createNativeWebViewController,
+  shouldUseNativeEmbeddedWebView
+} from './nativeWebViewBridge';
 
 const WorkoutService = registerPlugin('WorkoutService');
+const EmbeddedWebView = registerPlugin('EmbeddedWebView');
 
 export function isNativeAndroid() {
   return Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android';
+}
+
+const nativeWebViewCtrl = createNativeWebViewController({
+  isAndroidNative: isNativeAndroid,
+  plugin: EmbeddedWebView
+});
+
+export { shouldUseNativeEmbeddedWebView };
+
+export function openNativeEmbeddedWebView(options) {
+  return nativeWebViewCtrl.open(options);
+}
+
+export function updateNativeEmbeddedWebViewHeader(options) {
+  return nativeWebViewCtrl.updateWorkoutHeader(options);
+}
+
+export function closeNativeEmbeddedWebView() {
+  return nativeWebViewCtrl.close();
+}
+
+export function addNativeWebViewActionListener(callback) {
+  return nativeWebViewCtrl.addActionListener(callback);
 }
 
 export async function startNativeWorkoutService({ routineName, exerciseName, remainingText, isPaused = false }) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jsctrainer-static-v5';
+const CACHE_NAME = 'jsctrainer-static-v6';
 const CORE_ASSETS = [
   '/',
   '/index.html',
