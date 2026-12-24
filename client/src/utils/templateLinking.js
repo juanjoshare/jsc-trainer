@@ -284,6 +284,7 @@ function canonicalizeItems(items = []) {
       itemType: 'interval',
       duration: Math.max(1, Number(it.duration) || 30),
       unit: it.unit === 'minutes' ? 'minutes' : 'seconds',
+      completionMode: it.completionMode === 'manual' ? 'manual' : 'timed',
       type: it.type || 'work',
       customColor: it.customColor || null,
       description: (it.description || '').trim(),

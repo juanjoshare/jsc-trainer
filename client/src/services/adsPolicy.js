@@ -1,4 +1,4 @@
-const ALLOWED_BANNER_PATHS = new Set(['/', '/library', '/tracking', '/help', '/privacy']);
+const ALLOWED_BANNER_PATHS = new Set(['/', '/play-today', '/library', '/tracking', '/help', '/privacy']);
 const BLOCKED_AD_PREFIXES = ['/playback', '/create', '/edit', '/templates'];
 
 export function isAdAllowedOnRoute(pathname = '/') {

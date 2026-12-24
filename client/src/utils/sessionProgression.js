@@ -5,7 +5,8 @@ import {
   TOOL_TYPES,
   getActiveMetronomeTool,
   getToolByType,
-  clampBpm
+  clampBpm,
+  computeRoundMetronomeBpm
 } from './intervalTools.js';
 import { computeTrackingAnalytics } from './trackingStats.js';
 
@@ -25,8 +26,9 @@ export function collectSessionPerformance({ queue = [], bpmOverrides = {}, repCo
     const metro = getActiveMetronomeTool(iv);
     if (metro) {
       const baseBpm = clampBpm(metro.config?.bpm ?? 120);
+      const roundBpm = computeRoundMetronomeBpm(metro.config, iv.roundIndex || 1);
       const hasOverride = Object.prototype.hasOwnProperty.call(bpmOverrides || {}, idx);
-      const usedBpm = clampBpm(hasOverride ? bpmOverrides[idx] : baseBpm);
+      const usedBpm = clampBpm(hasOverride ? bpmOverrides[idx] : roundBpm);
       const intervalId = iv.id;
       const label = (iv.description || iv.sectionName || iv.type || 'Interval').trim();
 
@@ -36,7 +38,8 @@ export function collectSessionPerformance({ queue = [], bpmOverrides = {}, repCo
           intervalId,
           label,
           baseBpm,
-          usedBpm
+          usedBpm,
+          manualOverride: Boolean(hasOverride) || Boolean(existing?.manualOverride)
         });
       }
     }
@@ -58,7 +61,7 @@ export function collectSessionPerformance({ queue = [], bpmOverrides = {}, repCo
 
   const bpmIntervals = [...bpmByIntervalId.values()];
   const bpmUpdates = bpmIntervals
-    .filter((entry) => entry.usedBpm !== entry.baseBpm)
+    .filter((entry) => entry.manualOverride && entry.usedBpm !== entry.baseBpm)
     .map((entry) => ({
       intervalId: entry.intervalId,
       label: entry.label,

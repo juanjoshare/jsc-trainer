@@ -10,6 +10,7 @@ import { sanitizeEventMetadata, trackProductEvent, ANALYTICS_EVENTS } from '../.
 
 test('ads route policy strictly forbids ads on workout playback and editor routes', () => {
   assert.equal(isAdAllowedOnRoute('/'), true);
+  assert.equal(isAdAllowedOnRoute('/play-today'), true);
   assert.equal(isAdAllowedOnRoute('/library'), true);
   assert.equal(isAdAllowedOnRoute('/tracking'), true);
   assert.equal(isAdAllowedOnRoute('/help'), true);

@@ -37,6 +37,7 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
 
   const [duration, setDuration] = useState(interval?.duration || 30);
   const [unit, setUnit] = useState(interval?.unit || 'seconds');
+  const [completionMode, setCompletionMode] = useState(interval?.completionMode === 'manual' ? 'manual' : 'timed');
   const [type, setType] = useState(interval?.type || defaultType);
   const [customColor, setCustomColor] = useState(interval?.customColor || '');
   const [description, setDescription] = useState(interval?.description || '');
@@ -122,6 +123,7 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
       id: interval?.id || (crypto.randomUUID?.() || Math.random().toString(36).slice(2)),
       duration: Number(duration),
       unit,
+      completionMode,
       type,
       customColor: customColor || null,
       description: description.trim(),
@@ -198,6 +200,39 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
 
         {activeTab === 'basic' && (
           <>
+        {/* Completion Mode Toggle: Timed vs Manual Finish */}
+        <div className="form-group" style={{ marginBottom: 12 }}>
+          <span className="form-label" style={{ display: 'block', marginBottom: 6 }}>
+            {t('IntervalModal.CompletionMode') || 'Completion mode'}
+          </span>
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+            <button
+              type="button"
+              aria-pressed={completionMode === 'timed'}
+              className={`focus-pill-btn${completionMode === 'timed' ? ' active' : ''}`}
+              style={{ justifyContent: 'center', minHeight: 38 }}
+              onClick={() => setCompletionMode('timed')}
+            >
+              ⏱️ {t('IntervalModal.ModeTimed') || 'Fixed timer'}
+            </button>
+            <button
+              type="button"
+              aria-pressed={completionMode === 'manual'}
+              className={`focus-pill-btn${completionMode === 'manual' ? ' active' : ''}`}
+              style={{ justifyContent: 'center', minHeight: 38 }}
+              onClick={() => setCompletionMode('manual')}
+            >
+              ✋ {t('IntervalModal.ModeManual') || 'Manual finish (Until Done)'}
+            </button>
+          </div>
+          {completionMode === 'manual' && (
+            <div style={{ fontSize: '.76rem', color: 'var(--text-3)', marginTop: 6 }}>
+              {t('IntervalModal.ModeManualHint') ||
+                'Timer counts up and waits until you tap Complete (or press Space / Right Arrow / Bluetooth pedal).'}
+            </div>
+          )}
+        </div>
+
         {/* Core Fields: Duration + Unit + Type + Description */}
         <div className="form-row">
           <div className="form-group" style={{ marginBottom: 10 }}>

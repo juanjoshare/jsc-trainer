@@ -4,6 +4,9 @@ import { getRoutines, updateRoutine } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
 import { getRoutineStats, flattenRoutineItems } from '../utils/routineCalculations';
 import { isRoutineScheduledOnDate, buildMonthCalendarCells, toLocalDateKey } from '../utils/trackingStats';
+import { buildRoutineIcsCalendar } from '../utils/scheduleReminders';
+import { downloadTextFile } from '../utils/routineTransfer';
+import AdBanner from '../components/AdBanner';
 import {
   PlayIcon,
   PauseIcon,
@@ -11,7 +14,8 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ClockIcon,
-  FolderIcon
+  FolderIcon,
+  CalendarIcon
 } from '../components/Icons';
 
 const DAY_ORDER = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'];
@@ -85,6 +89,17 @@ export default function PlayToday() {
     try {
       const updated = await updateRoutine(routine.id, { ...routine, schedule: nextSched });
       setAllRoutines((prev) => prev.map((r) => (r.id === routine.id ? updated : r)));
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDownloadIcs = (routine) => {
+    try {
+      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const ics = buildRoutineIcsCalendar(routine, { appOrigin: origin, alarmMinutesBefore: 10 });
+      const slug = (routine.name || 'routine').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+      downloadTextFile(ics, `jsctrainer_${slug || 'reminder'}.ics`, 'text/calendar;charset=utf-8');
     } catch {
       // ignore
     }
@@ -201,10 +216,23 @@ export default function PlayToday() {
                     </span>
                   )}
                 </div>
-                <Link to={`/playback/${r.id}`} className="btn btn-glow" style={{ alignSelf: 'flex-start', marginTop: 'auto' }}>
-                  <PlayIcon size={16} />
-                  <span>{t('PlayToday.Start')}</span>
-                </Link>
+                <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 'auto', flexWrap: 'wrap' }}>
+                  <Link to={`/playback/${r.id}`} className="btn btn-glow">
+                    <PlayIcon size={16} />
+                    <span>{t('PlayToday.Start')}</span>
+                  </Link>
+                  {r.schedule?.daysOfWeek?.length > 0 && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => handleDownloadIcs(r)}
+                      title={t('Schedule.ExportIcsHint') || 'Add recurring reminder to your calendar (.ics)'}
+                    >
+                      <CalendarIcon size={14} />
+                      <span>{t('Schedule.AddReminder') || 'Reminder (.ics)'}</span>
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}
@@ -231,6 +259,15 @@ export default function PlayToday() {
                         </span>
                       </div>
                       <div className="routine-row-actions">
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          onClick={() => handleDownloadIcs(r)}
+                          aria-label={t('Schedule.ExportIcsHint') || 'Add recurring reminder (.ics)'}
+                          title={t('Schedule.ExportIcsHint') || 'Add recurring reminder (.ics)'}
+                        >
+                          <CalendarIcon size={14} />
+                        </button>
                         <button
                           type="button"
                           className="icon-btn"
@@ -354,6 +391,8 @@ export default function PlayToday() {
           </div>
         </div>
       )}
+
+      <AdBanner placement="dashboard" />
     </div>
   );
 }

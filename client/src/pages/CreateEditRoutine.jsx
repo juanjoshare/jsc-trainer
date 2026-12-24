@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   getRoutine,
   getRoutines,
@@ -19,6 +19,7 @@ import SaveSectionTemplateModal from '../components/SaveSectionTemplateModal';
 import SectionTemplatePickerModal from '../components/SectionTemplatePickerModal';
 import ScheduleSection from '../components/ScheduleSection';
 import EditorStickyBar from '../components/EditorStickyBar';
+import QuickRoutineBuilderPanel from '../components/QuickRoutineBuilderPanel';
 import { getRoutineStats, normalizeItems, calculateSubtreeDepth, validateRoutineStructure } from '../utils/routineCalculations';
 import {
   collectLinkedSections,
@@ -84,8 +85,10 @@ function cloneSubtreeWithNewIds(item) {
 export default function CreateEditRoutine({ showToast }) {
   const { config, t } = useConfig();
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const isEdit = Boolean(id);
+  const quickParamOpen = searchParams.get('quick') === '1';
 
   const defaultActivity = config.activities.length > 0 ? config.activities[0].id : '';
 
@@ -964,6 +967,27 @@ export default function CreateEditRoutine({ showToast }) {
           </button>
         </div>
       </div>
+
+      {/* Quick Builder (10-Second Routine Generator for New Routines) */}
+      {!isEdit && (
+        <QuickRoutineBuilderPanel
+          defaultOpen={quickParamOpen}
+          onApply={(generated) => {
+            const norm = normalizeItems(generated.items || []);
+            setName(generated.name || '');
+            if (generated.activity) setActivity(generated.activity);
+            if (generated.difficulty) setDifficulty(generated.difficulty);
+            if (Array.isArray(generated.tags) && generated.tags.length > 0) {
+              setTagsText(generated.tags.join(', '));
+            }
+            itemsRef.current = norm;
+            setItems(norm);
+            setIsDirty(true);
+            validateName(generated.name || '');
+            showToast(t('QuickBuilder.GeneratedToast') || 'Routine structure generated! Review and save.', 'success');
+          }}
+        />
+      )}
 
       {/* Primary Identity Row: Name + Activity */}
       <div className="editor-identity-row">

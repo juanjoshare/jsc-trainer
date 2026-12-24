@@ -22,6 +22,7 @@ export function createTimerState(queue, options = {}) {
     prepRemainingMs: prepSec * 1000,
     intervalDurationMs: firstDurMs,
     intervalRemainingMs: firstDurMs,
+    manualElapsedMs: 0,
     elapsedTotalMs: 0,
     skippedCount: 0,
     completedCount: 0,
@@ -80,19 +81,22 @@ export function restartCurrentInterval(state, nowMs) {
     ...state,
     intervalDurationMs: durMs,
     intervalRemainingMs: durMs,
+    manualElapsedMs: 0,
     lastAnchorMs: state.status === TIMER_STATUS.RUNNING ? nowMs : state.lastAnchorMs,
     lastWarningSecond: null
   };
 }
 
-export function jumpToInterval(state, targetIdx, nowMs, { markSkipped = false } = {}) {
+export function jumpToInterval(state, targetIdx, nowMs, { markSkipped = false, markCompleted = false } = {}) {
   if (!state.queue.length) return state;
   if (targetIdx >= state.queue.length) {
     return {
       ...state,
       status: TIMER_STATUS.DONE,
       intervalRemainingMs: 0,
+      manualElapsedMs: 0,
       skippedCount: state.skippedCount + (markSkipped ? 1 : 0),
+      completedCount: state.completedCount + (markCompleted ? 1 : 0),
       lastAnchorMs: null
     };
   }
@@ -104,7 +108,9 @@ export function jumpToInterval(state, targetIdx, nowMs, { markSkipped = false } 
     currentIdx: clampedIdx,
     intervalDurationMs: durMs,
     intervalRemainingMs: durMs,
+    manualElapsedMs: 0,
     skippedCount: state.skippedCount + (markSkipped ? 1 : 0),
+    completedCount: state.completedCount + (markCompleted ? 1 : 0),
     lastAnchorMs: state.status === TIMER_STATUS.RUNNING || state.status === TIMER_STATUS.PREP ? nowMs : null,
     lastWarningSecond: null
   };
@@ -145,6 +151,15 @@ export function advanceTimerState(state, nowMs, preChangeWarningSec = 3) {
 
   // Consume delta across one or more intervals accurately
   while (deltaMs > 0 && next.status === TIMER_STATUS.RUNNING) {
+    const curIv = next.queue[next.currentIdx];
+    if (curIv?.completionMode === 'manual') {
+      // Manual-completion interval: count up indefinitely until user explicitly completes/advances
+      next.manualElapsedMs = (next.manualElapsedMs || 0) + deltaMs;
+      next.elapsedTotalMs += deltaMs;
+      deltaMs = 0;
+      break;
+    }
+
     if (deltaMs < next.intervalRemainingMs) {
       next.intervalRemainingMs -= deltaMs;
       next.elapsedTotalMs += deltaMs;
@@ -176,6 +191,7 @@ export function advanceTimerState(state, nowMs, preChangeWarningSec = 3) {
       next.currentIdx = nextIdx;
       next.intervalDurationMs = nextDurMs;
       next.intervalRemainingMs = nextDurMs;
+      next.manualElapsedMs = 0;
       next.lastWarningSecond = null;
 
       events.push({

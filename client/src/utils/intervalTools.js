@@ -93,14 +93,37 @@ export function normalizeMetronomeConfig(raw = {}) {
   const sound = METRONOME_SOUNDS.includes(raw.sound) ? raw.sound : 'woodblock';
   const rawVol = Number(raw.volume);
   const volume = Number.isFinite(rawVol) ? Math.max(0.05, Math.min(1, rawVol)) : 0.75;
+  const rampBpmPerRound = clampInt(raw.rampBpmPerRound ?? 0, -30, 30, 0);
+  const rampMaxBpm = clampBpm(raw.rampMaxBpm ?? 220);
 
   return {
     bpm: clampBpm(raw.bpm ?? 120),
     beatsPerBar: clampBeatsPerBar(raw.beatsPerBar ?? 4),
     sound,
     accentFirst: raw.accentFirst !== undefined ? Boolean(raw.accentFirst) : true,
-    volume: Number(volume.toFixed(2))
+    volume: Number(volume.toFixed(2)),
+    rampBpmPerRound,
+    rampMaxBpm
   };
+}
+
+/**
+ * Computes effective metronome BPM for a given 1-based section repetition round,
+ * applying optional per-round auto-ramp clamped to [30, 260] and rampMaxBpm.
+ */
+export function computeRoundMetronomeBpm(rawConfig = {}, roundIndex = 1) {
+  const cfg = normalizeMetronomeConfig(rawConfig);
+  const round = Math.max(1, parseInt(roundIndex, 10) || 1);
+  if (!cfg.rampBpmPerRound || round <= 1) {
+    return cfg.bpm;
+  }
+  const stepped = cfg.bpm + cfg.rampBpmPerRound * (round - 1);
+  if (cfg.rampBpmPerRound > 0) {
+    const cap = Math.max(cfg.bpm, cfg.rampMaxBpm);
+    return clampBpm(Math.min(cap, stepped));
+  }
+  const floor = Math.min(cfg.bpm, cfg.rampMaxBpm);
+  return clampBpm(Math.max(floor, stepped));
 }
 
 export function normalizePeriodicCueConfig(raw = {}) {
@@ -290,15 +313,19 @@ export function getIntervalToolBadges(interval) {
   return tools.map((tool) => {
     const cfg = tool.config;
     switch (tool.type) {
-      case TOOL_TYPES.METRONOME:
+      case TOOL_TYPES.METRONOME: {
+        const rampSuffix = cfg.rampBpmPerRound
+          ? ` (${cfg.rampBpmPerRound > 0 ? '+' : ''}${cfg.rampBpmPerRound}/r)`
+          : '';
         return {
           key: tool.id,
           type: tool.type,
           icon: '🥁',
-          text: `${cfg.bpm} BPM`,
+          text: `${cfg.bpm} BPM${rampSuffix}`,
           color: '#2dd4bf',
           enabled: tool.enabled
         };
+      }
       case TOOL_TYPES.PERIODIC_CUE: {
         const parts = [];
         if (cfg.intervalSec > 0) parts.push(`${cfg.intervalSec}s`);

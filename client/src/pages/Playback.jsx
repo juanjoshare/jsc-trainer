@@ -16,7 +16,8 @@ import {
   getPeriodicCueEvents,
   computePhaseState,
   pickNextReactionCue,
-  clampBpm
+  clampBpm,
+  computeRoundMetronomeBpm
 } from '../utils/intervalTools';
 import {
   TIMER_STATUS,
@@ -865,6 +866,25 @@ export default function Playback() {
     syncAutoOpenForState(next, { force: true });
   };
 
+  const handleCompleteManualInterval = useCallback(() => {
+    const cur = timerStateRef.current;
+    const next = jumpToInterval(cur, cur.currentIdx + 1, Date.now(), { markSkipped: false, markCompleted: true });
+    timerStateRef.current = next;
+    setTimerState(next);
+    if (next.status === TIMER_STATUS.DONE) {
+      closePopupIfAutoOpened();
+      playComplete(effectiveSoundVol);
+      releaseWakeLock();
+      clearMediaSession();
+      adsService.recordCompletedWorkoutTransition();
+      saveCompletedSession(next, 'completed');
+    } else {
+      const iv = next.queue[next.currentIdx];
+      announceInterval(iv, next.queue[next.currentIdx + 1] || null);
+      syncAutoOpenForState(next);
+    }
+  }, [announceInterval, effectiveSoundVol, saveCompletedSession, closePopupIfAutoOpened, syncAutoOpenForState]);
+
   const handleSkipInterval = useCallback(() => {
     trackProductEvent(ANALYTICS_EVENTS.INTERVAL_SKIPPED, {});
     const cur = timerStateRef.current;
@@ -1069,6 +1089,7 @@ export default function Playback() {
   const isPrep = timerState.status === TIMER_STATUS.PREP;
   const current = queue[timerState.currentIdx] || null;
   const nextIv = queue[timerState.currentIdx + 1] || null;
+  const isManualInterval = !isPrep && current?.completionMode === 'manual';
   const activeMetronome = !isPrep && current ? getActiveMetronomeTool(current) : null;
   const activeTempoTool = !isPrep && current ? getToolByType(current, TOOL_TYPES.TEMPO_PACER) : null;
   const activeBreathingTool = !isPrep && current ? getToolByType(current, TOOL_TYPES.BREATHING_PACER) : null;
@@ -1078,8 +1099,11 @@ export default function Playback() {
   const activeTablatureTool = !isPrep && current ? getToolByType(current, TOOL_TYPES.TABLATURE) : null;
   const hasActiveTablature = Boolean(activeTablatureTool && hasPlayableTabSource(activeTablatureTool.config));
 
+  const roundMetronomeBpm = activeMetronome
+    ? computeRoundMetronomeBpm(activeMetronome.config, current?.roundIndex || 1)
+    : null;
   const effectiveMetronomeBpm = activeMetronome
-    ? clampBpm(bpmOverrides[timerState.currentIdx] ?? activeMetronome.config.bpm)
+    ? clampBpm(bpmOverrides[timerState.currentIdx] ?? roundMetronomeBpm)
     : null;
 
   // Auto-open configured link/file when an interval starts (and auto-close when leaving it)
@@ -1299,7 +1323,14 @@ export default function Playback() {
         else if (st === TIMER_STATUS.PAUSED) handleResume();
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
-        if (timerStateRef.current.status !== TIMER_STATUS.IDLE) handleSkipInterval();
+        if (timerStateRef.current.status !== TIMER_STATUS.IDLE) {
+          const curItem = timerStateRef.current.queue?.[timerStateRef.current.currentIdx];
+          if (curItem?.completionMode === 'manual') {
+            handleCompleteManualInterval();
+          } else {
+            handleSkipInterval();
+          }
+        }
       } else if (e.key === 'ArrowLeft') {
         e.preventDefault();
         if (timerStateRef.current.status !== TIMER_STATUS.IDLE && timerStateRef.current.currentIdx > 0) {
@@ -1312,7 +1343,7 @@ export default function Playback() {
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [activeEmbeddedMedia, showEndConfirm, isLocked, handlePause, handleResume, handleSkipInterval, handlePrevInterval]);
+  }, [activeEmbeddedMedia, showEndConfirm, isLocked, handlePause, handleResume, handleSkipInterval, handleCompleteManualInterval, handlePrevInterval]);
 
   const handleSafeExit = () => {
     if (isLocked) return;
@@ -1338,8 +1369,11 @@ export default function Playback() {
   const tempoPhaseState = activeTempoTool ? computePhaseState(activeTempoTool.config.phases, currentElapsedMs) : null;
   const breathingPhaseState = activeBreathingTool ? computePhaseState(activeBreathingTool.config.phases, currentElapsedMs) : null;
   const currentDurationSec = current ? intervalToSeconds(current) : 1;
+  const manualElapsedSec = Math.floor((timerState.manualElapsedMs || 0) / 1000);
   const remainingSec = isPrep
     ? Math.ceil(timerState.prepRemainingMs / 1000)
+    : isManualInterval
+    ? manualElapsedSec
     : Math.ceil(timerState.intervalRemainingMs / 1000);
 
   const currentResolved = current ? resolveType(current.type, current.customColor) : { label: '—', color: 'var(--text-2)', icon: '' };
@@ -2049,8 +2083,25 @@ export default function Playback() {
               ? t('Playback.Pause')
               : timerState.status === TIMER_STATUS.IDLE
               ? t('Playback.Ready')
+              : isManualInterval
+              ? `✋ ${t('Playback.ManualElapsed') || 'Elapsed · Manual Finish'}`
               : t('Playback.Remaining') || 'Remaining'}
           </div>
+
+          {!isPrep && isManualInterval && timerState.status === TIMER_STATUS.RUNNING && (
+            <div style={{ marginTop: 14, display: 'flex', justifyContent: 'center' }}>
+              <button
+                type="button"
+                className="btn btn-glow btn-lg"
+                disabled={isLocked}
+                onClick={handleCompleteManualInterval}
+                style={{ minHeight: 50, padding: '12px 26px', fontSize: '1rem' }}
+              >
+                <CheckIcon size={18} />
+                <span>{t('Playback.CompleteManualBtn') || 'Complete Interval & Continue'}</span>
+              </button>
+            </div>
+          )}
 
           {!isPrep && activeMetronome && (
             <div
@@ -2072,6 +2123,17 @@ export default function Playback() {
                 <strong style={{ fontSize: '.92rem', color: metronomeMuted ? 'var(--text-3)' : 'var(--text)' }}>
                   {effectiveMetronomeBpm} BPM
                 </strong>
+                {Boolean(activeMetronome.config.rampBpmPerRound) && (
+                  <span
+                    className="victory-delta-pill"
+                    style={{
+                      color: 'var(--primary-text)',
+                      background: 'var(--primary-dim)'
+                    }}
+                  >
+                    📈 {activeMetronome.config.rampBpmPerRound > 0 ? `+${activeMetronome.config.rampBpmPerRound}` : activeMetronome.config.rampBpmPerRound}/r
+                  </span>
+                )}
                 <div style={{ display: 'flex', gap: 4, alignItems: 'center', marginLeft: 4 }}>
                   {Array.from({ length: activeMetronome.config.beatsPerBar }).map((_, idx) => {
                     const isLit = !metronomeMuted && timerState.status === TIMER_STATUS.RUNNING && activeBeat === idx + 1;
@@ -2112,7 +2174,7 @@ export default function Playback() {
                   onClick={() =>
                     setBpmOverrides((prev) => ({
                       ...prev,
-                      [timerState.currentIdx]: clampBpm((prev[timerState.currentIdx] ?? activeMetronome.config.bpm) - 5)
+                      [timerState.currentIdx]: clampBpm((prev[timerState.currentIdx] ?? roundMetronomeBpm) - 5)
                     }))
                   }
                   aria-label={t('Tools.DecreaseBpm') || 'Decrease 5 BPM'}
@@ -2127,7 +2189,7 @@ export default function Playback() {
                   onClick={() =>
                     setBpmOverrides((prev) => ({
                       ...prev,
-                      [timerState.currentIdx]: clampBpm((prev[timerState.currentIdx] ?? activeMetronome.config.bpm) + 5)
+                      [timerState.currentIdx]: clampBpm((prev[timerState.currentIdx] ?? roundMetronomeBpm) + 5)
                     }))
                   }
                   aria-label={t('Tools.IncreaseBpm') || 'Increase 5 BPM'}

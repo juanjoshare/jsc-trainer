@@ -497,6 +497,50 @@ export default function IntervalToolsConfigurator({ tools = [], onChange }) {
                     <span style={{ minWidth: 34, textAlign: 'right' }}>{Math.round(cfg.volume * 100)}%</span>
                   </div>
                 </div>
+
+                {/* Auto-Ramp BPM per Section Round (Speed Trainer) */}
+                <div
+                  className="form-row"
+                  style={{
+                    paddingTop: 8,
+                    borderTop: '1px dashed var(--border)',
+                    gap: 10
+                  }}
+                >
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label" htmlFor="iv-metro-ramp">
+                      📈 {tr('Tools.RampPerRound', 'Auto-Ramp BPM / round')}
+                    </label>
+                    <input
+                      id="iv-metro-ramp"
+                      type="number"
+                      min={-30}
+                      max={30}
+                      className="form-input"
+                      value={cfg.rampBpmPerRound ?? 0}
+                      onChange={(e) =>
+                        updateTool(TOOL_TYPES.METRONOME, {}, { rampBpmPerRound: Number(e.target.value) || 0 })
+                      }
+                    />
+                  </div>
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label" htmlFor="iv-metro-ramp-max">
+                      {tr('Tools.RampCap', 'BPM cap / limit')}
+                    </label>
+                    <input
+                      id="iv-metro-ramp-max"
+                      type="number"
+                      min={30}
+                      max={260}
+                      disabled={!cfg.rampBpmPerRound}
+                      className="form-input"
+                      value={cfg.rampMaxBpm ?? 220}
+                      onChange={(e) =>
+                        updateTool(TOOL_TYPES.METRONOME, {}, { rampMaxBpm: clampBpm(e.target.value) })
+                      }
+                    />
+                  </div>
+                </div>
               </>
             )}
 
