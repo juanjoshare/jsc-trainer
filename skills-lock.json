@@ -1,5 +1,47 @@
 {
   "skills": {
+    "hooked-ux": {
+      "commit": "272b3c1a32c0981ceaf47143c2854b5a81e0dd27",
+      "computedHash": "9c1d15fd1bdbb020c591feb4d5c6d079a6f3e5bb0a52e02e33bfa87ad320ba12",
+      "skillPath": "hooked-ux/SKILL.md",
+      "source": "wondelai/skills",
+      "sourceType": "github"
+    },
+    "improve-retention": {
+      "commit": "272b3c1a32c0981ceaf47143c2854b5a81e0dd27",
+      "computedHash": "86e2f8c5702a0d812976480cfa00111ed7c06fddbbf604df595427d2c5f1de7f",
+      "skillPath": "improve-retention/SKILL.md",
+      "source": "wondelai/skills",
+      "sourceType": "github"
+    },
+    "jobs-to-be-done": {
+      "commit": "272b3c1a32c0981ceaf47143c2854b5a81e0dd27",
+      "computedHash": "7894dd94d3c438ef57a08c9d5088d76c9f9d035e9378e6ce261d35906303aa4e",
+      "skillPath": "jobs-to-be-done/SKILL.md",
+      "source": "wondelai/skills",
+      "sourceType": "github"
+    },
+    "onboarding": {
+      "commit": "52e78c716af775e50b80f72025413872aa0b09b5",
+      "computedHash": "636870109a5d02e639511650b36cfd78a930d95a29665d7bcb3d6415ce7edfef",
+      "skillPath": "skills/onboarding/SKILL.md",
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github"
+    },
+    "pricing": {
+      "commit": "52e78c716af775e50b80f72025413872aa0b09b5",
+      "computedHash": "067870b996acc8f6d52b34c35e70e76c2ceb83dcdaad3ee1e1ef22910d2cd130",
+      "skillPath": "skills/pricing/SKILL.md",
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github"
+    },
+    "product-marketing": {
+      "commit": "52e78c716af775e50b80f72025413872aa0b09b5",
+      "computedHash": "c1106720e3d801e9b731110ef22e7b1b055f65a4de32136762683307a74707bc",
+      "skillPath": "skills/product-marketing/SKILL.md",
+      "source": "coreyhaines31/marketingskills",
+      "sourceType": "github"
+    },
     "refactoring-ui": {
       "commit": "436074a61568d7805e94607bdedec4a73784a6da",
       "computedHash": "d995183dd20c1685f8eda5bc6a9f537846354589026d64bc3aac80c2e7e8ce6b",
