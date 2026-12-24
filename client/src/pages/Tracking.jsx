@@ -8,6 +8,10 @@ import {
   toLocalDateKey
 } from '../utils/trackingStats';
 import {
+  getProgressableRoutines,
+  computeRoutineProgressionSeries
+} from '../utils/sessionProgression';
+import {
   buildSessionsExportPackage,
   exportSessionsToCSV,
   downloadTextFile
@@ -65,6 +69,7 @@ export default function Tracking({ showToast }) {
   const [sessionGoal, setSessionGoal] = useState(config?.weeklySessionGoal ?? 3);
   const [minutesGoal, setMinutesGoal] = useState(config?.weeklyMinutesGoal ?? 90);
   const [daysGoal, setDaysGoal] = useState(config?.trainingDaysGoal || ['mon', 'wed', 'fri']);
+  const [selectedProgKey, setSelectedProgKey] = useState('');
 
   useEffect(() => {
     setSessionGoal(config?.weeklySessionGoal ?? 3);
@@ -112,6 +117,19 @@ export default function Tracking({ showToast }) {
   const calendarCells = useMemo(
     () => buildMonthCalendarCells(calMonth.year, calMonth.month, allSessions),
     [calMonth, allSessions]
+  );
+
+  const progressableRoutines = useMemo(() => getProgressableRoutines(allSessions), [allSessions]);
+  const activeProgKey = useMemo(() => {
+    if (selectedProgKey && progressableRoutines.some((r) => r.key === selectedProgKey)) {
+      return selectedProgKey;
+    }
+    return progressableRoutines[0]?.key || '';
+  }, [selectedProgKey, progressableRoutines]);
+
+  const progressionSeries = useMemo(
+    () => computeRoutineProgressionSeries(allSessions, activeProgKey, 12),
+    [allSessions, activeProgKey]
   );
 
   const groupedSessions = useMemo(() => {
@@ -471,6 +489,112 @@ export default function Tracking({ showToast }) {
         </div>
       )}
 
+      {/* Routine BPM & Reps Progression Tracker */}
+      {progressableRoutines.length > 0 && progressionSeries.points.length > 0 && (
+        <div className="card" style={{ marginBottom: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginBottom: 12 }}>
+            <div>
+              <h3 style={{ fontSize: '1.02rem', margin: 0, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <TrendingUpIcon size={17} style={{ color: 'var(--primary-text)' }} />
+                <span>{t('Tracking.ProgressionTitle') || 'Routine Progression (BPM & Reps)'}</span>
+              </h3>
+              <p style={{ fontSize: '.8rem', color: 'var(--text-3)', margin: '3px 0 0' }}>
+                {t('Tracking.ProgressionSubtitle') || 'Real performance trend across sessions with metronome or rep counter'}
+              </p>
+            </div>
+            {progressableRoutines.length > 1 && (
+              <select
+                aria-label={t('Tracking.SelectRoutine') || 'Routine'}
+                className="form-select"
+                style={{ maxWidth: 260, fontSize: '.86rem' }}
+                value={activeProgKey}
+                onChange={(e) => setSelectedProgKey(e.target.value)}
+              >
+                {progressableRoutines.map((r) => (
+                  <option key={r.key} value={r.key}>
+                    {r.routineName} ({r.count})
+                  </option>
+                ))}
+              </select>
+            )}
+          </div>
+
+          <div className="form-row" style={{ gap: 16 }}>
+            {progressionSeries.hasBpm && (
+              <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8 }}>
+                  <span style={{ fontSize: '.84rem', fontWeight: 600 }}>🥁 {t('Tracking.BpmEvolution') || 'Peak BPM per session'}</span>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '.8rem', fontVariantNumeric: 'tabular-nums' }}>
+                    <span>{t('Tracking.BestBpm') || 'Best BPM'}: <strong>{progressionSeries.bestBpm}</strong></span>
+                    {progressionSeries.bpmDelta !== 0 && (
+                      <span
+                        className="victory-delta-pill"
+                        style={{
+                          color: progressionSeries.bpmDelta > 0 ? '#10b981' : '#f59e0b',
+                          background: progressionSeries.bpmDelta > 0 ? 'rgba(16,185,129,0.14)' : 'rgba(245,158,11,0.14)'
+                        }}
+                      >
+                        {progressionSeries.bpmDelta > 0 ? `+${progressionSeries.bpmDelta}` : progressionSeries.bpmDelta}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="progression-bar-grid">
+                  {progressionSeries.points
+                    .filter((pt) => pt.maxBpm !== null)
+                    .map((pt, idx) => {
+                      const barH = Math.max(10, Math.round((pt.maxBpm / Math.max(1, progressionSeries.bestBpm)) * 66));
+                      return (
+                        <div key={pt.sessionId || idx} className="progression-bar-col">
+                          <span style={{ fontSize: '.68rem', color: 'var(--text-2)', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{pt.maxBpm}</span>
+                          <div style={{ width: '100%', maxWidth: 26, height: `${barH}px`, background: 'var(--primary)', borderRadius: 6, marginTop: 3 }} />
+                          <span style={{ fontSize: '.66rem', color: 'var(--text-3)', marginTop: 4 }}>{pt.label}</span>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+
+            {progressionSeries.hasReps && (
+              <div style={{ background: 'var(--surface-2)', border: '1px solid var(--border)', borderRadius: 'var(--radius)', padding: 14 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8 }}>
+                  <span style={{ fontSize: '.84rem', fontWeight: 600 }}>🔢 {t('Tracking.RepsEvolution') || 'Reps per session'}</span>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '.8rem', fontVariantNumeric: 'tabular-nums' }}>
+                    <span>{t('Tracking.BestReps') || 'Best Total Reps'}: <strong>{progressionSeries.bestReps}</strong></span>
+                    {progressionSeries.repsDelta !== 0 && (
+                      <span
+                        className="victory-delta-pill"
+                        style={{
+                          color: progressionSeries.repsDelta > 0 ? '#10b981' : '#f59e0b',
+                          background: progressionSeries.repsDelta > 0 ? 'rgba(16,185,129,0.14)' : 'rgba(245,158,11,0.14)'
+                        }}
+                      >
+                        {progressionSeries.repsDelta > 0 ? `+${progressionSeries.repsDelta}` : progressionSeries.repsDelta}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="progression-bar-grid">
+                  {progressionSeries.points
+                    .filter((pt) => pt.totalReps !== null)
+                    .map((pt, idx) => {
+                      const barH = Math.max(10, Math.round((pt.totalReps / Math.max(1, progressionSeries.bestReps)) * 66));
+                      return (
+                        <div key={pt.sessionId || idx} className="progression-bar-col">
+                          <span style={{ fontSize: '.68rem', color: 'var(--text-2)', fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>{pt.totalReps}</span>
+                          <div style={{ width: '100%', maxWidth: 26, height: `${barH}px`, background: 'var(--accent, #2dd4bf)', borderRadius: 6, marginTop: 3 }} />
+                          <span style={{ fontSize: '.66rem', color: 'var(--text-3)', marginTop: 4 }}>{pt.label}</span>
+                        </div>
+                      );
+                    })}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       <h2 style={{ fontSize: '1.2rem', marginBottom: '16px' }}>{t('Tracking.History')}</h2>
 
       {loading ? (
@@ -503,6 +627,12 @@ export default function Tracking({ showToast }) {
                     {s.activity && <span style={{ color: 'var(--primary-text)', fontWeight: 500 }}>{s.activity}</span>}
                     <span>{s.completedIntervals ?? s.intervalCount} {t('Tracking.Intervals')}</span>
                     {s.skippedIntervals > 0 && <span>({s.skippedIntervals} {t('Playback.Skipped') || 'skipped'})</span>}
+                    {s.performance?.bpmSummary?.maxBpm > 0 && (
+                      <span style={{ color: 'var(--primary-text)', fontWeight: 600 }}>🥁 {s.performance.bpmSummary.maxBpm} BPM</span>
+                    )}
+                    {s.performance?.repSummary?.totalReps > 0 && (
+                      <span style={{ color: 'var(--success)', fontWeight: 600 }}>🔢 {s.performance.repSummary.totalReps}</span>
+                    )}
                     <span>{formatDuration(s.totalDurationSec)}</span>
                     <span>{new Date(s.completedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                   </div>

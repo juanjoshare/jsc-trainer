@@ -867,7 +867,8 @@ export async function createSession(body) {
     skippedIntervals: body.skippedIntervals || 0,
     completedBlocks: body.completedBlocks || 0,
     status: body.status === 'partial' ? 'partial' : 'completed',
-    notes: body.notes || ''
+    notes: body.notes || '',
+    ...(body.performance ? { performance: body.performance } : {})
   });
   rawAll.push(session);
   setLocal(key, rawAll);

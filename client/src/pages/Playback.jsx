@@ -1,9 +1,14 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { getRoutine, createSession, updateSession } from '../api';
+import { getRoutine, updateRoutine, getSessions, createSession, updateSession } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
 import { playIntervalChange, playCountdownTick, playComplete, playSoundByKey, playMetronomeBeat, createMetronomeScheduler } from '../sounds';
 import { flattenRoutineItems, intervalToSeconds, formatTimeMMSS, formatDuration } from '../utils/routineCalculations';
+import {
+  collectSessionPerformance,
+  applyBpmUpdatesToRoutineItems,
+  computeSessionCelebration
+} from '../utils/sessionProgression';
 import {
   TOOL_TYPES,
   getActiveMetronomeTool,
@@ -93,7 +98,11 @@ import {
   SaveIcon,
   CheckIcon,
   ExternalLinkIcon,
-  PictureInPictureIcon
+  PictureInPictureIcon,
+  FlameIcon,
+  TargetIcon,
+  ChartIcon,
+  TrophyIcon
 } from '../components/Icons';
 
 export default function Playback() {
@@ -158,6 +167,11 @@ export default function Playback() {
   const [savedSessionId, setSavedSessionId] = useState(null);
   const [sessionNotes, setSessionNotes] = useState('');
   const [notesSaved, setNotesSaved] = useState(false);
+  const [sessionPerformance, setSessionPerformance] = useState(null);
+  const [sessionCelebration, setSessionCelebration] = useState(null);
+  const [bpmSaving, setBpmSaving] = useState(false);
+  const [bpmSavedToRoutine, setBpmSavedToRoutine] = useState(false);
+  const [bpmSaveError, setBpmSaveError] = useState('');
 
   const flashTimerRef = useRef(null);
   const tickerRef = useRef(null);
@@ -167,6 +181,8 @@ export default function Playback() {
   const lastPhaseMarkerRef = useRef(null);
   const repCountsRef = useRef({});
   repCountsRef.current = repCountsByIdx;
+  const bpmOverridesRef = useRef({});
+  bpmOverridesRef.current = bpmOverrides;
   const mediaAutoOpenedRef = useRef(false);
   const lastAutoOpenKeyRef = useRef(null);
   const popupWindowRef = useRef(null);
@@ -480,7 +496,24 @@ export default function Playback() {
         .filter(Boolean)
         .join('\n');
 
-      createSession({
+      const perf = collectSessionPerformance({
+        queue,
+        bpmOverrides: bpmOverridesRef.current,
+        repCountsByIdx: repCountsRef.current
+      });
+      setSessionPerformance(perf);
+      setBpmSavedToRoutine(false);
+      setBpmSaveError('');
+
+      const persistedPerf =
+        perf.bpmSummary || perf.repSummary
+          ? {
+              ...(perf.bpmSummary ? { bpmSummary: perf.bpmSummary } : {}),
+              ...(perf.repSummary ? { repSummary: perf.repSummary } : {})
+            }
+          : null;
+
+      const sessionPayload = {
         routineId: routine.id,
         routineName: routine.name,
         activity: routine.activity,
@@ -493,15 +526,34 @@ export default function Playback() {
         skippedIntervals: finalState.skippedCount,
         completedBlocks: uniqueBlocksCompleted,
         status,
-        notes: combinedNotes
-      })
-        .then((saved) => {
-          if (saved?.id) setSavedSessionId(saved.id);
-          trackProductEvent(ANALYTICS_EVENTS.SESSION_SAVED, { status, durationSec: actualSec });
+        notes: combinedNotes,
+        ...(persistedPerf ? { performance: persistedPerf } : {})
+      };
+
+      getSessions(null, null)
+        .catch(() => [])
+        .then((priorSessions) => {
+          const optimisticCelebration = computeSessionCelebration({
+            previousSessions: priorSessions,
+            currentSession: { ...sessionPayload, id: '__pending__' },
+            config
+          });
+          setSessionCelebration(optimisticCelebration);
+
+          return createSession(sessionPayload).then((saved) => {
+            if (saved?.id) setSavedSessionId(saved.id);
+            trackProductEvent(ANALYTICS_EVENTS.SESSION_SAVED, { status, durationSec: actualSec });
+            const finalCelebration = computeSessionCelebration({
+              previousSessions: priorSessions,
+              currentSession: saved || sessionPayload,
+              config
+            });
+            setSessionCelebration(finalCelebration);
+          });
         })
         .catch((err) => console.error('Failed to save session:', err));
     },
-    [routine, queue, startedAtIso]
+    [routine, queue, startedAtIso, config, resolveType]
   );
 
   // Enforce strict no-ads mode during active workout route
@@ -738,6 +790,10 @@ export default function Playback() {
     setSavedSessionId(null);
     setSessionNotes('');
     setNotesSaved(false);
+    setSessionPerformance(null);
+    setSessionCelebration(null);
+    setBpmSavedToRoutine(false);
+    setBpmSaveError('');
 
     const next = startTimerState(timerStateRef.current, Date.now());
     timerStateRef.current = next;
@@ -903,6 +959,32 @@ export default function Playback() {
       setNotesSaved(true);
     } catch {
       // ignore
+    }
+  };
+
+  const handleSaveBpmToRoutine = async () => {
+    if (!routine || !sessionPerformance?.bpmUpdates?.length || bpmSaving || bpmSavedToRoutine) return;
+    setBpmSaving(true);
+    setBpmSaveError('');
+    try {
+      const { items: nextItems, updatedCount } = applyBpmUpdatesToRoutineItems(
+        routine.items || [],
+        sessionPerformance.bpmUpdates
+      );
+      if (updatedCount > 0) {
+        const updated = await updateRoutine(routine.id, {
+          ...routine,
+          items: nextItems
+        });
+        const nextRoutine = updated || { ...routine, items: nextItems };
+        setRoutine(nextRoutine);
+        setQueue(flattenRoutineItems(nextRoutine));
+      }
+      setBpmSavedToRoutine(true);
+    } catch {
+      setBpmSaveError(t('Victory.BpmSaveError') || 'Could not update BPM on this routine.');
+    } finally {
+      setBpmSaving(false);
     }
   };
 
@@ -1295,35 +1377,200 @@ export default function Playback() {
 
   const uniqueBlocksTotal = new Set(queue.filter((iv) => iv.baseSectionId).map((iv) => iv.baseSectionId)).size;
 
-  // DONE Screen
+  // DONE Screen (Peak-End Victory Card + Streak/Goal + Live BPM Save)
   if (timerState.status === TIMER_STATUS.DONE) {
     const realElapsedSec = Math.max(1, Math.round(timerState.elapsedTotalMs / 1000));
+    const cel = sessionCelebration;
+    const bpmUpdates = sessionPerformance?.bpmUpdates || [];
+    const maxBpm = sessionPerformance?.bpmSummary?.maxBpm || 0;
+    const totalReps = sessionPerformance?.repSummary?.totalReps || 0;
+
+    let peakBannerText = null;
+    if (cel) {
+      if (cel.headlineKey === 'new_bpm_record' && cel.bpmRecord) {
+        peakBannerText = t('Victory.Headline_new_bpm_record', {
+          bpm: cel.bpmRecord.currentMaxBpm,
+          delta: cel.bpmRecord.delta
+        });
+      } else if (cel.headlineKey === 'new_reps_record' && cel.repsRecord) {
+        peakBannerText = t('Victory.Headline_new_reps_record', {
+          reps: cel.repsRecord.currentTotalReps,
+          delta: cel.repsRecord.delta
+        });
+      } else if (cel.headlineKey === 'weekly_goal_reached') {
+        peakBannerText = t('Victory.Headline_weekly_goal_reached', {
+          done: cel.weekSessions,
+          goal: cel.weeklySessionGoal
+        });
+      } else if (cel.headlineKey === 'new_streak_record') {
+        peakBannerText = t('Victory.Headline_new_streak_record', {
+          days: cel.currentStreak
+        });
+      } else if (cel.headlineKey === 'first_session') {
+        peakBannerText = t('Victory.Headline_first_session');
+      } else if (cel.headlineKey === 'streak_active') {
+        peakBannerText = t('Victory.Headline_streak_active', {
+          days: cel.currentStreak
+        });
+      }
+    }
+
     return (
       <div className="playback-container">
-        <div className="complete-card" style={{ maxWidth: 560, width: '100%' }}>
-          <div className="complete-emoji">🏆</div>
+        <div className="complete-card" style={{ maxWidth: 590, width: '100%' }}>
+          <div className="complete-emoji" aria-hidden="true">
+            {cel?.headlineKey === 'new_bpm_record' || cel?.headlineKey === 'new_reps_record'
+              ? '🚀'
+              : cel?.headlineKey === 'weekly_goal_reached'
+              ? '🎯'
+              : '🏆'}
+          </div>
+
+          {peakBannerText && (
+            <div className="victory-badge">
+              <TrophyIcon size={15} />
+              <span>{peakBannerText}</span>
+            </div>
+          )}
+
           <h2 className="complete-title">{t('Playback.Complete')}</h2>
-          <p className="complete-sub">
-            <strong>{routine.name}</strong> · {completedAtIso ? new Date(completedAtIso).toLocaleString() : new Date().toLocaleString()}
+          <p className="complete-sub" style={{ marginBottom: 18 }}>
+            <strong>{routine.name}</strong>
+            {cel?.routineSessionCount > 1 && (
+              <span> · {t('Victory.SessionNumber', { count: cel.routineSessionCount })}</span>
+            )}
+            {' · '}
+            {completedAtIso ? new Date(completedAtIso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : ''}
           </p>
 
-          <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)', gap: 12, margin: '18px 0' }}>
-            <div className="stat-card" style={{ padding: 14 }}>
-              <div className="stat-value" style={{ fontSize: '1.5rem' }}>{formatTimeMMSS(realElapsedSec)}</div>
+          {/* Streak & Weekly Goal Progress Strip */}
+          {cel && (
+            <div className="victory-progress-strip">
+              <div className="victory-strip-item">
+                <div className="victory-strip-head">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <FlameIcon size={16} style={{ color: '#f59e0b' }} />
+                    <span>{t('Victory.StreakLabel') || 'Current streak'}</span>
+                  </span>
+                  <strong style={{ color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>
+                    {cel.currentStreak}d
+                  </strong>
+                </div>
+                <div style={{ fontSize: '.76rem', color: 'var(--text-3)', textAlign: 'left' }}>
+                  {t('Victory.BestStreak', { days: cel.bestStreak }) || `Best: ${cel.bestStreak}d`}
+                </div>
+              </div>
+
+              <div className="victory-strip-item">
+                <div className="victory-strip-head">
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <TargetIcon size={16} style={{ color: 'var(--primary-text)' }} />
+                    <span>{t('Victory.WeeklyGoal') || 'Weekly goal'}</span>
+                  </span>
+                  <strong style={{ color: 'var(--text)', fontVariantNumeric: 'tabular-nums' }}>
+                    {cel.weekSessions}/{cel.weeklySessionGoal}
+                  </strong>
+                </div>
+                <div className="progress-track" style={{ height: 7, marginTop: 6 }}>
+                  <div className="progress-fill overall" style={{ width: `${cel.weekGoalPct}%` }} />
+                </div>
+                <div style={{ fontSize: '.74rem', color: 'var(--text-3)', textAlign: 'left', marginTop: 4 }}>
+                  {t('Victory.WeeklyMinutes', { done: cel.weekMinutes, goal: cel.weeklyMinutesGoal }) ||
+                    `${cel.weekMinutes}/${cel.weeklyMinutesGoal} min`}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Micro-Investment: 1-Click Save Live BPM Adjustments back to Routine */}
+          {bpmUpdates.length > 0 && (
+            <div className="victory-bpm-card">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                <span aria-hidden="true">🥁</span>
+                <strong style={{ fontSize: '.94rem' }}>
+                  {t('Victory.BpmSaveTitle') || 'You adjusted the metronome live'}
+                </strong>
+              </div>
+              <p style={{ fontSize: '.8rem', color: 'var(--text-3)', margin: '0 0 10px' }}>
+                {t('Victory.BpmSaveSubtitle') ||
+                  'Save these BPM targets back to your routine so your next session starts right here.'}
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 12 }}>
+                {bpmUpdates.map((u) => (
+                  <div key={u.intervalId} className="victory-bpm-row">
+                    <span className="victory-bpm-label">{u.label}</span>
+                    <span className="victory-bpm-diff">
+                      <span style={{ color: 'var(--text-3)' }}>{u.oldBpm}</span>
+                      {' → '}
+                      <strong>{u.newBpm} BPM</strong>
+                      <span
+                        className="victory-delta-pill"
+                        style={{
+                          color: u.delta > 0 ? '#10b981' : '#f59e0b',
+                          background: u.delta > 0 ? 'rgba(16,185,129,0.14)' : 'rgba(245,158,11,0.14)'
+                        }}
+                      >
+                        {u.delta > 0 ? `+${u.delta}` : u.delta}
+                      </span>
+                    </span>
+                  </div>
+                ))}
+              </div>
+              {bpmSaveError && (
+                <div style={{ fontSize: '.78rem', color: 'var(--danger)', marginBottom: 8 }}>
+                  {bpmSaveError}
+                </div>
+              )}
+              <button
+                type="button"
+                className={`btn btn-sm ${bpmSavedToRoutine ? 'btn-ghost' : 'btn-primary'}`}
+                style={{ width: '100%' }}
+                disabled={bpmSaving || bpmSavedToRoutine}
+                onClick={handleSaveBpmToRoutine}
+              >
+                {bpmSavedToRoutine ? <CheckIcon size={15} /> : <SaveIcon size={15} />}
+                <span>
+                  {bpmSavedToRoutine
+                    ? (t('Victory.BpmSavedBtn') || 'Saved to routine')
+                    : bpmSaving
+                    ? (t('Victory.BpmSaving') || 'Saving…')
+                    : (t('Victory.BpmSaveBtn') || 'Save new BPM to routine')}
+                </span>
+              </button>
+            </div>
+          )}
+
+          <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)', gap: 10, margin: '16px 0' }}>
+            <div className="stat-card" style={{ padding: 12 }}>
+              <div className="stat-value" style={{ fontSize: '1.4rem' }}>{formatTimeMMSS(realElapsedSec)}</div>
               <div className="stat-label">{t('Playback.Elapsed')}</div>
             </div>
-            <div className="stat-card" style={{ padding: 14 }}>
-              <div className="stat-value" style={{ fontSize: '1.5rem' }}>{queue.length - timerState.skippedCount}/{queue.length}</div>
+            <div className="stat-card" style={{ padding: 12 }}>
+              <div className="stat-value" style={{ fontSize: '1.4rem' }}>{queue.length - timerState.skippedCount}/{queue.length}</div>
               <div className="stat-label">{t('Tracking.Intervals')}</div>
             </div>
-            <div className="stat-card" style={{ padding: 14 }}>
-              <div className="stat-value" style={{ fontSize: '1.5rem' }}>{uniqueBlocksTotal}</div>
-              <div className="stat-label">{t('CreateEdit.SummarySections')}</div>
-            </div>
-            <div className="stat-card" style={{ padding: 14 }}>
-              <div className="stat-value" style={{ fontSize: '1.5rem' }}>{timerState.skippedCount}</div>
-              <div className="stat-label">{t('Playback.Skipped') || 'Skipped'}</div>
-            </div>
+            {maxBpm > 0 ? (
+              <div className="stat-card" style={{ padding: 12 }}>
+                <div className="stat-value" style={{ fontSize: '1.4rem' }}>{maxBpm}</div>
+                <div className="stat-label">{t('Victory.MaxBpm') || 'Max BPM'}</div>
+              </div>
+            ) : (
+              <div className="stat-card" style={{ padding: 12 }}>
+                <div className="stat-value" style={{ fontSize: '1.4rem' }}>{uniqueBlocksTotal}</div>
+                <div className="stat-label">{t('CreateEdit.SummarySections')}</div>
+              </div>
+            )}
+            {totalReps > 0 ? (
+              <div className="stat-card" style={{ padding: 12 }}>
+                <div className="stat-value" style={{ fontSize: '1.4rem' }}>{totalReps}</div>
+                <div className="stat-label">{t('Victory.TotalReps') || 'Total Reps'}</div>
+              </div>
+            ) : (
+              <div className="stat-card" style={{ padding: 12 }}>
+                <div className="stat-value" style={{ fontSize: '1.4rem' }}>{timerState.skippedCount}</div>
+                <div className="stat-label">{t('Playback.Skipped') || 'Skipped'}</div>
+              </div>
+            )}
           </div>
 
           <div className="form-group" style={{ textAlign: 'left', marginBottom: 16 }}>
@@ -1349,6 +1596,16 @@ export default function Playback() {
             <button type="button" className="btn btn-primary btn-lg" onClick={handleRestartRoutine}>
               🔁 {t('Playback.Repeat') || 'Do it Again'}
             </button>
+            <Link
+              to="/tracking"
+              className="btn btn-secondary btn-lg"
+              onClick={() => {
+                adsService.syncRouteAndWorkoutState('/tracking', false);
+              }}
+            >
+              <ChartIcon size={17} />
+              <span>{t('Victory.ViewProgress') || 'View Progress'}</span>
+            </Link>
             <Link
               to="/play-today"
               className="btn btn-ghost btn-lg"

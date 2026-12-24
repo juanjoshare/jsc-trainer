@@ -749,10 +749,69 @@ textarea:focus-visible,
   text-align: center; max-width: 520px; width: 100%;
   animation: scaleIn .4s cubic-bezier(.34,1.56,.64,1);
 }
-.complete-emoji { font-size: 4rem; margin-bottom: 16px; }
-.complete-title { font-size: 2.2rem; font-weight: 900; margin-bottom: 8px; }
-.complete-sub { color: var(--text-2); font-size: 1.05rem; margin-bottom: 28px; }
-.complete-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+.complete-emoji { font-size: 3.4rem; margin-bottom: 10px; }
+.complete-title { font-size: 2rem; font-weight: 900; margin-bottom: 8px; }
+.complete-sub { color: var(--text-2); font-size: .98rem; margin-bottom: 20px; }
+.complete-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+
+.victory-badge {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 6px 14px; border-radius: 999px;
+  background: rgba(108, 99, 255, 0.16);
+  border: 1px solid rgba(108, 99, 255, 0.35);
+  color: var(--primary-text);
+  font-size: .84rem; font-weight: 700;
+  margin-bottom: 12px;
+}
+.victory-progress-strip {
+  display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;
+  margin: 0 0 14px;
+}
+.victory-strip-item {
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 12px 14px;
+}
+.victory-strip-head {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: .82rem; color: var(--text-2); margin-bottom: 4px;
+}
+.victory-bpm-card {
+  text-align: left;
+  background: var(--surface-2);
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin-bottom: 16px;
+}
+.victory-bpm-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: .84rem; padding: 6px 10px;
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.victory-bpm-label {
+  color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.victory-bpm-diff {
+  display: inline-flex; align-items: center; gap: 5px;
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.victory-delta-pill {
+  font-size: .74rem; font-weight: 700;
+  padding: 2px 6px; border-radius: 999px;
+}
+.progression-bar-grid {
+  display: flex; align-items: flex-end; gap: 8px;
+  height: 104px; overflow-x: auto; padding-bottom: 4px;
+}
+.progression-bar-col {
+  flex: 1 0 36px; min-width: 36px; max-width: 54px;
+  display: flex; flex-direction: column; align-items: center;
+  height: 100%; justify-content: flex-end;
+}
+@media (max-width: 540px) {
+  .victory-progress-strip { grid-template-columns: 1fr; }
+}
 
 /* ═══ TOAST ══════════════════════════════════════════ */
 .toast-container {
