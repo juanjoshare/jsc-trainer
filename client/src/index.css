@@ -881,6 +881,39 @@ textarea:focus-visible,
   background: rgba(255, 255, 255, 0.14); font-variant-numeric: tabular-nums;
 }
 
+/* Modal & Settings Tab Bars (Progressive Disclosure) */
+.modal-tabs-bar {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px;
+  padding: 5px; margin-bottom: 16px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.modal-tab-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  min-height: 38px; padding: 7px 10px;
+  border-radius: var(--radius-sm); border: 1px solid transparent;
+  background: transparent; color: var(--text-2);
+  font-family: var(--font); font-size: .84rem; font-weight: 600;
+  cursor: pointer; transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.modal-tab-btn:hover { color: var(--text); }
+.modal-tab-btn.active {
+  background: var(--primary); color: #fff;
+}
+.modal-tab-badge {
+  font-size: .72rem; font-weight: 700; line-height: 1;
+  padding: 3px 6px; border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  font-variant-numeric: tabular-nums;
+}
+.modal-tab-btn:not(.active) .modal-tab-badge {
+  background: var(--primary-dim); color: var(--primary-text);
+}
+.config-tabs-bar {
+  display: flex; gap: 8px; flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
 /* ═══ TOAST ══════════════════════════════════════════ */
 .toast-container {
   position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%) translateY(80px);

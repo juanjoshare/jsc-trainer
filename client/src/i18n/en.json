@@ -3,7 +3,7 @@
   "Nav.Home": "Home",
   "Nav.Create": "Create",
   "Nav.Routines": "Routines",
-  "Nav.Play": "Play",
+  "Nav.Play": "Schedule",
   "Nav.Tracking": "Tracking",
   "Nav.Config": "Config",
   "Home.Title": "Train & practice with",
@@ -757,5 +757,18 @@
   "Focus.MusicDesc": "Live BPM metronome, tablatures & song study",
   "Focus.MobilityFocus": "Mobility & Focus",
   "Focus.MobilityFocusDesc": "Guided breathing, stretching & deep focus",
-  "Focus.ActiveLabel": "Focus"
+  "Focus.ActiveLabel": "Focus",
+  "IntervalModal.TabsLabel": "Interval sections",
+  "IntervalModal.TabBasic": "Basic",
+  "IntervalModal.TabTools": "Tools",
+  "IntervalModal.TabMedia": "Media",
+  "Config.TabTraining": "Training & Audio",
+  "Config.TabAppearance": "Language & Theme",
+  "Config.TabTypes": "Types & Activities",
+  "Config.TabAccount": "Account & Privacy",
+  "Help.SecProTitle": "5. Linked Templates, Tablatures & BPM Progression",
+  "Help.SecProDesc": "Power features to save editing time and track real progress.",
+  "Help.ProTip1": "Cascading linked templates: save any section as a template and reuse it across routines; editing the template updates all linked routines automatically (or unlink any block independently).",
+  "Help.ProTip2": "Built-in music practice: attach a live Metronome (adjust -5/+5 BPM mid-session and save back to your routine in 1 click) or offline Guitar Pro / MusicXML / AlphaTex tablatures with loop and speed control.",
+  "Help.ProTip3": "External links without losing your timer: Songsterr, YouTube, or webpage links open with an Always-on-Top Mini-Timer PiP in desktop browsers or a docked Native WebView on Android."
 }

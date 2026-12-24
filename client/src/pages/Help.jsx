@@ -9,7 +9,8 @@ import {
   FolderIcon,
   PlusIcon,
   SettingsIcon,
-  ChartIcon
+  ChartIcon,
+  ZapIcon
 } from '../components/Icons';
 
 export default function Help() {
@@ -56,6 +57,17 @@ export default function Help() {
       items: [
         t('Help.BackupExport'),
         t('Help.BackupImport')
+      ]
+    },
+    {
+      id: 'pro',
+      Icon: ZapIcon,
+      title: t('Help.SecProTitle'),
+      desc: t('Help.SecProDesc'),
+      tips: [
+        t('Help.ProTip1'),
+        t('Help.ProTip2'),
+        t('Help.ProTip3')
       ]
     }
   ];

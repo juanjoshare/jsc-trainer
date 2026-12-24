@@ -3,7 +3,7 @@
   "Nav.Home": "Inicio",
   "Nav.Create": "Crear",
   "Nav.Routines": "Rutinas",
-  "Nav.Play": "Empezar",
+  "Nav.Play": "Agenda",
   "Nav.Tracking": "Seguimiento",
   "Nav.Config": "Configuración",
   "Home.Title": "Entrena y practica con",
@@ -757,5 +757,18 @@
   "Focus.MusicDesc": "Metrónomo BPM, tablaturas y estudio de canciones",
   "Focus.MobilityFocus": "Movilidad y Enfoque",
   "Focus.MobilityFocusDesc": "Respiración guiada, estiramientos y sesiones de foco",
-  "Focus.ActiveLabel": "Enfoque"
+  "Focus.ActiveLabel": "Enfoque",
+  "IntervalModal.TabsLabel": "Secciones del intervalo",
+  "IntervalModal.TabBasic": "Básico",
+  "IntervalModal.TabTools": "Herramientas",
+  "IntervalModal.TabMedia": "Medios",
+  "Config.TabTraining": "Entrenamiento y Audio",
+  "Config.TabAppearance": "Idioma y Tema",
+  "Config.TabTypes": "Tipos y Actividades",
+  "Config.TabAccount": "Cuenta y Privacidad",
+  "Help.SecProTitle": "5. Plantillas Enlazadas, Tablaturas y Progresión de BPM",
+  "Help.SecProDesc": "Funciones avanzadas para ahorrar tiempo y medir tu mejora real.",
+  "Help.ProTip1": "Plantillas vinculadas en cascada: guarda cualquier sección como plantilla e insértala en varias rutinas; al editar la plantilla, los cambios se propagan a todas las rutinas enlazadas (o puedes desvincular un bloque concreto).",
+  "Help.ProTip2": "Práctica musical integrada: añade Metrónomo (con ajuste en vivo -5/+5 BPM y guardado en 1 clic al terminar) o Tablaturas Guitar Pro/MusicXML/AlphaTex offline con velocidad y bucle.",
+  "Help.ProTip3": "Enlaces externos sin perder el reloj: los enlaces a Songsterr, YouTube u otras webs se abren en ventana flotante con Mini-Timer PiP en navegador o WebView nativo en Android."
 }

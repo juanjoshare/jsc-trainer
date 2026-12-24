@@ -40,6 +40,7 @@ function isRouteActive(pathname, navPath) {
   if (navPath === '/manage') {
     return (
       pathname === '/manage' ||
+      pathname === '/create' ||
       pathname.startsWith('/edit/') ||
       pathname.startsWith('/templates/')
     );
@@ -160,13 +161,10 @@ export default function App() {
 
   const navItems = [
     { path: '/', label: t('Nav.Home'), hint: t('Hint.GoHome') },
-    { path: '/create', label: t('Nav.Create'), hint: t('Hint.CreateRoutine') },
+    { path: '/play-today', label: t('Nav.Play'), hint: t('Hint.PlayToday'), isPlay: true },
     { path: '/manage', label: t('Nav.Routines'), hint: t('Hint.ManageRoutines') },
     { path: '/library', label: t('Nav.Library') || 'Library', hint: t('Hint.GoToLibrary') || 'Browse routine library' },
-    { path: '/play-today', label: t('Nav.Play'), hint: t('Hint.PlayToday'), isPlay: true },
-    { path: '/tracking', label: t('Nav.Tracking'), hint: t('Hint.GoToTracking') },
-    { path: '/config', label: t('Nav.Config'), hint: t('Hint.GoToConfig') },
-    { path: '/help', label: t('Nav.Help'), hint: t('Hint.GoToHelp') }
+    { path: '/tracking', label: t('Nav.Tracking'), hint: t('Hint.GoToTracking') }
   ];
 
   const syncLabel =

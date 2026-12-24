@@ -53,6 +53,10 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
   const [previewMedia, setPreviewMedia] = useState(null);
   const [compressing, setCompressing] = useState(false);
   const [error, setError] = useState('');
+  const [activeTab, setActiveTab] = useState('basic'); // 'basic' | 'tools' | 'media'
+
+  const mediaCount = links.length + attachments.length;
+  const toolsCount = tools.length;
 
   const hasAdvancedValues = Boolean(
     interval?.customColor ||
@@ -159,6 +163,41 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
       }
     >
       <div className="modal-body">
+        {/* 3 Focused Tabs: Basic / Tools / Media (Progressive Disclosure) */}
+        <div className="modal-tabs-bar" role="tablist" aria-label={t('IntervalModal.TabsLabel') || 'Interval sections'}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'basic'}
+            className={`modal-tab-btn${activeTab === 'basic' ? ' active' : ''}`}
+            onClick={() => setActiveTab('basic')}
+          >
+            <span>{t('IntervalModal.TabBasic') || 'Basic'}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'tools'}
+            className={`modal-tab-btn${activeTab === 'tools' ? ' active' : ''}`}
+            onClick={() => setActiveTab('tools')}
+          >
+            <span>{t('IntervalModal.TabTools') || 'Tools'}</span>
+            {toolsCount > 0 && <span className="modal-tab-badge">{toolsCount}</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'media'}
+            className={`modal-tab-btn${activeTab === 'media' ? ' active' : ''}`}
+            onClick={() => setActiveTab('media')}
+          >
+            <span>{t('IntervalModal.TabMedia') || 'Media'}</span>
+            {mediaCount > 0 && <span className="modal-tab-badge">{mediaCount}</span>}
+          </button>
+        </div>
+
+        {activeTab === 'basic' && (
+          <>
         {/* Core Fields: Duration + Unit + Type + Description */}
         <div className="form-row">
           <div className="form-group" style={{ marginBottom: 10 }}>
@@ -398,24 +437,30 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
             </div>
           )}
         </div>
+          </>
+        )}
 
         {/* Links, Videos & Attached Files */}
-        <IntervalMediaConfigurator
-          links={links}
-          attachments={attachments}
-          onChangeLinks={setLinks}
-          onChangeAttachments={setAttachments}
-          onPreviewMedia={(media) => {
-            if (media?.kind === 'link' && shouldAutoOpenInPopup(media.item)) {
-              openFloatingMediaWindow(media.item.url);
-            } else {
-              setPreviewMedia(media);
-            }
-          }}
-        />
+        {activeTab === 'media' && (
+          <IntervalMediaConfigurator
+            links={links}
+            attachments={attachments}
+            onChangeLinks={setLinks}
+            onChangeAttachments={setAttachments}
+            onPreviewMedia={(media) => {
+              if (media?.kind === 'link' && shouldAutoOpenInPopup(media.item)) {
+                openFloatingMediaWindow(media.item.url);
+              } else {
+                setPreviewMedia(media);
+              }
+            }}
+          />
+        )}
 
         {/* Optional Interval Tools */}
-        <IntervalToolsConfigurator tools={tools} onChange={setTools} />
+        {activeTab === 'tools' && (
+          <IntervalToolsConfigurator tools={tools} onChange={setTools} />
+        )}
 
         {error && <p className="form-error" role="alert" style={{ marginBottom: 8 }}>{error}</p>}
       </div>

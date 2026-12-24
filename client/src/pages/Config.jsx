@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useConfig, DEFAULT_INTERVAL_TYPES, normalizeIntervalTypes } from '../contexts/ConfigContext';
 import { useAuth } from '../contexts/AuthContext';
 import { SOUND_OPTIONS, playSoundByKey } from '../sounds';
@@ -140,6 +140,13 @@ const THEMES = [
 export default function Config({ showToast }) {
   const { config, saveConfig, t } = useConfig();
   const { user, logout, deleteAccount } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const validTabs = ['training', 'appearance', 'types', 'account'];
+  const rawTab = searchParams.get('tab');
+  const activeTab = validTabs.includes(rawTab) ? rawTab : 'training';
+  const setActiveTab = (next) => {
+    setSearchParams(next === 'training' ? {} : { tab: next }, { replace: true });
+  };
   const [showDeleteAccountModal, setShowDeleteAccountModal] = useState(false);
   const [deleteConfirmText, setDeleteConfirmText] = useState('');
   const [deletingAccount, setDeletingAccount] = useState(false);
@@ -339,7 +346,29 @@ export default function Config({ showToast }) {
         </button>
       </div>
 
+      {/* 4 Focused Settings Tabs */}
+      <div className="config-tabs-bar" role="tablist" aria-label={t('Config.Title')}>
+        {[
+          { id: 'training', label: t('Config.TabTraining') || 'Training & Audio' },
+          { id: 'appearance', label: t('Config.TabAppearance') || 'Language & Theme' },
+          { id: 'types', label: t('Config.TabTypes') || 'Types & Activities' },
+          { id: 'account', label: t('Config.TabAccount') || 'Account & Privacy' }
+        ].map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === tab.id}
+            className={`discipline-tab-btn${activeTab === tab.id ? ' active' : ''}`}
+            onClick={() => setActiveTab(tab.id)}
+          >
+            <span>{tab.label}</span>
+          </button>
+        ))}
+      </div>
+
       {/* Language Card */}
+      {activeTab === 'appearance' && (
       <div className="card" style={{ marginBottom: '2rem' }}>
         <div className="form-group" style={{ margin: 0 }}>
           <label className="form-label" htmlFor="cfg-language">{t('Config.Language')}</label>
@@ -355,8 +384,10 @@ export default function Config({ showToast }) {
           </select>
         </div>
       </div>
+      )}
 
       {/* Training & Audio Preferences Card */}
+      {activeTab === 'training' && (
       <div className="card" style={{ marginBottom: '2rem' }}>
         <h2 style={{ fontSize: '1.2rem', marginBottom: '1.2rem' }}>{t('Config.TrainingAudio') || 'Training, Audio & Timer'}</h2>
         <div className="form-row-3">
@@ -473,8 +504,10 @@ export default function Config({ showToast }) {
           </label>
         </div>
       </div>
+      )}
 
       {/* Theme Selector Card */}
+      {activeTab === 'appearance' && (
       <div className="card" style={{ marginBottom: '2rem' }}>
         <h2 style={{ fontSize: '1.2rem', marginBottom: '1.2rem' }}>{t('Config.Theme')}</h2>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px' }}>
@@ -515,7 +548,10 @@ export default function Config({ showToast }) {
           })}
         </div>
       </div>
+      )}
 
+      {activeTab === 'types' && (
+      <>
       <div className="card" style={{ marginBottom: '2rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
           <h2 style={{ fontSize: '1.2rem' }}>{t('Config.Activities')}</h2>
@@ -709,8 +745,11 @@ export default function Config({ showToast }) {
           <span>{t('Config.ManageTemplatesLink') || 'Manage Section Templates'}</span>
         </Link>
       </div>
+      </>
+      )}
 
       {/* Account, Privacy & Product Insights */}
+      {activeTab === 'account' && (
       <div className="card" style={{ marginBottom: '2rem' }}>
         <h2 style={{ fontSize: '1.2rem', marginBottom: '1rem', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
           <ShieldIcon size={20} style={{ color: 'var(--primary-text)' }} />
@@ -779,6 +818,7 @@ export default function Config({ showToast }) {
           </button>
         </div>
       </div>
+      )}
 
       {/* Sticky Unsaved Changes Bar */}
       {hasUnsavedChanges && (

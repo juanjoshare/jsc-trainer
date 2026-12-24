@@ -241,6 +241,7 @@ export default function CreateEditTemplate({ showToast }) {
   };
 
   const handleDeleteIntervals = (indices, path = null) => {
+    const prevSnapshot = JSON.parse(JSON.stringify(itemsRef.current || []));
     const nextItems = mutateTree((tree) => {
       if (path == null || path.length === 0) {
         const filtered = tree.filter((_, i) => !indices.includes(i));
@@ -255,6 +256,18 @@ export default function CreateEditTemplate({ showToast }) {
         }
       }
     });
+    if (showToast) {
+      showToast(t('CreateEdit.IntervalDeletedUndo') || 'Interval deleted.', 'info', {
+        actionLabel: t('Common.Undo') || 'Undo',
+        onAction: () => {
+          itemsRef.current = prevSnapshot;
+          setItems(prevSnapshot);
+          if (isEdit) {
+            persistTemplateNow(prevSnapshot, { stayOnPage: true, allowPropagateModal: false, silent: true });
+          }
+        }
+      });
+    }
     if (isEdit) {
       persistTemplateNow(nextItems, { stayOnPage: true, allowPropagateModal: false, silent: true });
     }
@@ -356,7 +369,9 @@ export default function CreateEditTemplate({ showToast }) {
     }
   };
 
-  const handleDeleteSection = (path) => {
+  const handleDeleteSection = (path, sectionObj) => {
+    const prevSnapshot = JSON.parse(JSON.stringify(itemsRef.current || []));
+    const secName = sectionObj?.name || t('Playback.Section') || 'Section';
     const nextItems = mutateTree((tree) => {
       if (!path || path.length === 0) return;
       let current = tree;
@@ -367,6 +382,22 @@ export default function CreateEditTemplate({ showToast }) {
       const targetIdx = path[path.length - 1];
       current.splice(targetIdx, 1);
     });
+    if (showToast) {
+      showToast(
+        t('CreateEdit.SectionDeletedUndo', { name: secName }) || `Section "${secName}" deleted.`,
+        'info',
+        {
+          actionLabel: t('Common.Undo') || 'Undo',
+          onAction: () => {
+            itemsRef.current = prevSnapshot;
+            setItems(prevSnapshot);
+            if (isEdit) {
+              persistTemplateNow(prevSnapshot, { stayOnPage: true, allowPropagateModal: false, silent: true });
+            }
+          }
+        }
+      );
+    }
     if (isEdit) {
       persistTemplateNow(nextItems, { stayOnPage: true, allowPropagateModal: false, silent: true });
     }
