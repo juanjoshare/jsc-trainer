@@ -68,6 +68,11 @@ window.addEventListener('message', async (event) => {
   const msg = event.data;
   if (!msg || typeof msg !== 'object') return;
 
+  if (msg.type === 'JSCTRAINER_COMPANION_PING') {
+    sendHelloToFrame();
+    return;
+  }
+
   if (msg.type === 'JSCTRAINER_COMPANION_READY') {
     setConnected(true);
     return;

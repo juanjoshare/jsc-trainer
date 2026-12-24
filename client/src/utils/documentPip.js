@@ -13,7 +13,7 @@ import { shouldAutoOpenInPopup } from './intervalMedia.js';
 export const DEFAULT_PIP_WIDTH = 356;
 export const DEFAULT_PIP_HEIGHT = 246;
 export const VIDEO_PIP_CANVAS_W = 680;
-export const VIDEO_PIP_CANVAS_H = 360;
+export const VIDEO_PIP_CANVAS_H = 220;
 
 export function isDocumentPipSupported(win = typeof window !== 'undefined' ? window : null) {
   return Boolean(
@@ -236,94 +236,91 @@ export function drawMiniTimerCanvas(ctx, width, height, snapshot = {}) {
   ctx.fillRect(0, 0, width, height);
 
   // Inner card
-  drawRoundedRect(ctx, 14, 14, width - 28, height - 28, 22);
+  drawRoundedRect(ctx, 10, 10, width - 20, height - 20, 18);
   ctx.fillStyle = surface;
   ctx.fill();
 
   // Top accent stripe
   ctx.fillStyle = accent;
-  ctx.fillRect(14, 14, width - 28, 10);
+  ctx.fillRect(10, 10, width - 20, 8);
 
-  // Header row: Type badge + Step count + Status
+  // Header row: Type badge + Metronome pill (if active) + Step count
   const typeText = snapshot.typeLabel || 'JSCTrainer';
-  ctx.font = '700 22px system-ui, -apple-system, sans-serif';
-  const badgeW = Math.min(340, ctx.measureText(typeText).width + 36);
-  drawRoundedRect(ctx, 36, 42, badgeW, 38, 19);
+  ctx.font = '700 20px system-ui, -apple-system, sans-serif';
+  const badgeW = Math.min(280, ctx.measureText(typeText).width + 32);
+  drawRoundedRect(ctx, 26, 28, badgeW, 32, 16);
   ctx.fillStyle = `${accent}2b`;
   ctx.fill();
   ctx.fillStyle = accent;
   ctx.textBaseline = 'middle';
-  ctx.fillText(truncateText(ctx, typeText, badgeW - 24), 54, 61);
+  ctx.fillText(truncateText(ctx, typeText, badgeW - 20), 42, 44);
 
-  // Step pill on right
-  const stepText = snapshot.stepText || '';
-  if (stepText) {
-    ctx.font = '700 22px system-ui, -apple-system, sans-serif';
-    ctx.fillStyle = textSecondary;
-    const sw = ctx.measureText(stepText).width;
-    ctx.fillText(stepText, width - 38 - sw, 61);
-  }
-
-  // Huge countdown timer
-  const timerText = snapshot.timerText || '00:00';
-  ctx.font = '800 112px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
-  ctx.fillStyle = accent;
-  ctx.textBaseline = 'middle';
-  ctx.fillText(timerText, 36, 166);
-
-  // Interval description & Next up
-  const timerW = ctx.measureText(timerText).width;
-  const metaX = Math.max(350, 56 + timerW);
-  const metaMaxW = Math.max(120, width - metaX - 36);
-
-  ctx.font = '700 26px system-ui, -apple-system, sans-serif';
-  ctx.fillStyle = textPrimary;
-  ctx.fillText(truncateText(ctx, snapshot.description || snapshot.routineName || '', metaMaxW), metaX, 140);
-
-  if (snapshot.nextText) {
-    ctx.font = '600 20px system-ui, -apple-system, sans-serif';
-    ctx.fillStyle = textSecondary;
-    ctx.fillText(truncateText(ctx, snapshot.nextText, metaMaxW), metaX, 182);
-  }
-
-  if (snapshot.isPaused) {
-    ctx.font = '800 18px system-ui, -apple-system, sans-serif';
-    ctx.fillStyle = '#f59e0b';
-    ctx.fillText('⏸ PAUSED', metaX, 218);
-  }
-
-  // Optional metronome bar
+  // Compact inline metronome in header row (saves vertical height!)
   if (snapshot.metronomeBpm) {
-    const metroY = 252;
-    ctx.font = '700 20px system-ui, -apple-system, sans-serif';
+    const metroX = 26 + badgeW + 14;
+    ctx.font = '700 18px system-ui, -apple-system, sans-serif';
     ctx.fillStyle = snapshot.metronomeMuted ? textSecondary : '#2dd4bf';
-    const metroLabel = `🥁 ${snapshot.metronomeBpm} BPM`;
-    ctx.fillText(metroLabel, 36, metroY);
+    const metroLabel = `🥁 ${snapshot.metronomeBpm}`;
+    ctx.fillText(metroLabel, metroX, 44);
 
-    const beatsTotal = Math.min(12, Math.max(1, Number(snapshot.beatsPerBar) || 4));
-    const dotStartX = 36 + ctx.measureText(metroLabel).width + 20;
+    const beatsTotal = Math.min(8, Math.max(1, Number(snapshot.beatsPerBar) || 4));
+    const dotStartX = metroX + ctx.measureText(metroLabel).width + 14;
     for (let i = 0; i < beatsTotal; i++) {
       const lit = !snapshot.metronomeMuted && !snapshot.isPaused && snapshot.activeBeat === i + 1;
       ctx.beginPath();
-      ctx.arc(dotStartX + i * 22, metroY, lit ? 7 : 5, 0, Math.PI * 2);
+      ctx.arc(dotStartX + i * 16, 44, lit ? 5.5 : 4, 0, Math.PI * 2);
       ctx.fillStyle = lit ? (i === 0 ? '#f59e0b' : '#2dd4bf') : trackBg;
       ctx.fill();
     }
   }
 
-  // Progress track
+  // Step pill on right
+  const stepText = snapshot.stepText || '';
+  if (stepText) {
+    ctx.font = '700 20px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = textSecondary;
+    const sw = ctx.measureText(stepText).width;
+    ctx.fillText(stepText, width - 28 - sw, 44);
+  }
+
+  // Main row: Big countdown on left + Exercise & Next on right
+  const timerText = snapshot.timerText || '00:00';
+  ctx.font = '800 84px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
+  ctx.fillStyle = accent;
+  ctx.textBaseline = 'middle';
+  ctx.fillText(timerText, 26, 122);
+
+  const timerW = ctx.measureText(timerText).width;
+  const metaX = Math.max(296, 44 + timerW);
+  const metaMaxW = Math.max(120, width - metaX - 28);
+
+  ctx.font = '700 24px system-ui, -apple-system, sans-serif';
+  ctx.fillStyle = textPrimary;
+  ctx.fillText(truncateText(ctx, snapshot.description || snapshot.routineName || '', metaMaxW), metaX, 102);
+
+  if (snapshot.isPaused) {
+    ctx.font = '800 18px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = '#f59e0b';
+    ctx.fillText('⏸ PAUSED', metaX, 138);
+  } else if (snapshot.nextText) {
+    ctx.font = '600 18px system-ui, -apple-system, sans-serif';
+    ctx.fillStyle = textSecondary;
+    ctx.fillText(truncateText(ctx, snapshot.nextText, metaMaxW), metaX, 138);
+  }
+
+  // Progress track at bottom
   const pct = Math.max(0, Math.min(100, Number(snapshot.intervalPct) || 0));
-  const barX = 36;
-  const barY = height - 56;
-  const barW = width - 72;
-  const barH = 16;
-  drawRoundedRect(ctx, barX, barY, barW, barH, 8);
+  const barX = 26;
+  const barY = height - 38;
+  const barW = width - 52;
+  const barH = 12;
+  drawRoundedRect(ctx, barX, barY, barW, barH, 6);
   ctx.fillStyle = trackBg;
   ctx.fill();
 
   const fillW = Math.round((barW * pct) / 100);
   if (fillW > 0) {
-    drawRoundedRect(ctx, barX, barY, Math.max(12, fillW), barH, 8);
+    drawRoundedRect(ctx, barX, barY, Math.max(10, fillW), barH, 6);
     ctx.fillStyle = accent;
     ctx.fill();
   }

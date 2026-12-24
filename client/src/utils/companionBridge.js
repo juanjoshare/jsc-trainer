@@ -8,14 +8,28 @@
 import { sanitizeExternalUrl, resolveEmbedInfo, normalizeOpenMode, OPEN_MODES } from './intervalMedia.js';
 
 export const COMPANION_MSG_HELLO = 'JSCTRAINER_COMPANION_HELLO';
+export const COMPANION_MSG_PING = 'JSCTRAINER_COMPANION_PING';
 export const COMPANION_MSG_READY = 'JSCTRAINER_COMPANION_READY';
 export const COMPANION_MSG_OPEN_URL = 'JSCTRAINER_OPEN_URL';
+
+const COMPANION_SESSION_KEY = 'jsc_sidepanel_companion';
 
 export function detectSidePanelCompanion({ win = typeof window !== 'undefined' ? window : null } = {}) {
   if (!win || !win.parent || win.parent === win.self) return false;
   try {
     const params = new URLSearchParams(win.location?.search || '');
-    return params.get('companion') === 'sidepanel';
+    if (params.get('companion') === 'sidepanel') {
+      try {
+        win.sessionStorage?.setItem(COMPANION_SESSION_KEY, '1');
+      } catch {
+        // ignore storage error
+      }
+      return true;
+    }
+    if (win.sessionStorage?.getItem(COMPANION_SESSION_KEY) === '1') {
+      return true;
+    }
+    return false;
   } catch {
     return false;
   }
@@ -59,6 +73,11 @@ export function createSidePanelCompanionBridge({ win = typeof window !== 'undefi
     if (!win || !event || event.source !== win.parent) return;
     const data = event.data;
     if (data && data.type === COMPANION_MSG_HELLO) {
+      try {
+        win.sessionStorage?.setItem(COMPANION_SESSION_KEY, '1');
+      } catch {
+        // ignore
+      }
       if (!active) {
         active = true;
         notify();
@@ -71,6 +90,8 @@ export function createSidePanelCompanionBridge({ win = typeof window !== 'undefi
     win.addEventListener('message', handleMessage);
     if (active) {
       postToParent({ type: COMPANION_MSG_READY, version: 1 });
+    } else if (win.parent && win.parent !== win.self) {
+      postToParent({ type: COMPANION_MSG_PING, version: 1 });
     }
   }
 

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   COMPANION_MSG_HELLO,
+  COMPANION_MSG_PING,
   COMPANION_MSG_READY,
   COMPANION_MSG_OPEN_URL,
   detectSidePanelCompanion,
@@ -87,13 +88,14 @@ test('createSidePanelCompanionBridge handles HELLO handshake, sends sanitized OP
   }
   assert.equal(bridge.isActive(), false);
 
-  // Accept HELLO from parent window
+  // Accept HELLO from parent window (after initial PING)
+  assert.equal(posted[0].msg.type, COMPANION_MSG_PING);
   for (const fn of listeners) {
     fn({ source: parentWin, data: { type: COMPANION_MSG_HELLO, version: 1 } });
   }
   assert.equal(bridge.isActive(), true);
   assert.equal(changeNotifications, 1);
-  assert.equal(posted[0].msg.type, COMPANION_MSG_READY);
+  assert.equal(posted[1].msg.type, COMPANION_MSG_READY);
 
   // Reject unsafe URL
   const bad = bridge.openUrl('javascript:alert(1)', 'Bad');
@@ -104,7 +106,7 @@ test('createSidePanelCompanionBridge handles HELLO handshake, sends sanitized OP
   const ok = bridge.openUrl('songsterr.com/a/wsa/demo', 'Songsterr Demo');
   assert.equal(ok.sent, true);
   assert.equal(ok.url, 'https://songsterr.com/a/wsa/demo');
-  assert.deepEqual(posted[1].msg, {
+  assert.deepEqual(posted[2].msg, {
     type: COMPANION_MSG_OPEN_URL,
     url: 'https://songsterr.com/a/wsa/demo',
     title: 'Songsterr Demo',

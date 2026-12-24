@@ -253,6 +253,6 @@ test('isVideoPipSupported and drawMiniTimerCanvas support HTTP fallback PiP clea
   });
 
   assert.ok(drawnTexts.includes('00:45'));
-  assert.ok(drawnTexts.some((t) => t.includes('120 BPM')));
+  assert.ok(drawnTexts.some((t) => t.includes('120')));
   assert.ok(drawnTexts.some((t) => t.includes('Blackened Riff')));
 });
