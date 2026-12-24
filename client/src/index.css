@@ -2628,5 +2628,91 @@ textarea:focus-visible,
   color: var(--danger-text);
 }
 
+/* ── Interactive Tablature / Score Viewer (alphaTab) ────── */
+.tab-viewer-card {
+  width: 100%;
+  border-radius: 12px;
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  background: var(--surface-2);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.tab-viewer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  background: var(--surface-3);
+  border-bottom: 1px solid var(--border);
+}
+.tab-viewer-toolbar-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.tab-viewer-title {
+  font-size: .82rem;
+  font-weight: 700;
+  color: var(--text);
+  max-width: 200px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tab-viewer-select {
+  min-height: 28px;
+  padding: 2px 24px 2px 8px;
+  font-size: .76rem;
+  width: auto;
+  max-width: 150px;
+}
+.tab-viewer-scroll {
+  position: relative;
+  width: 100%;
+  overflow: auto;
+  background: #ffffff;
+  color: #111827;
+}
+.tab-viewer-surface {
+  width: 100%;
+  min-height: 100%;
+  padding: 8px;
+  box-sizing: border-box;
+}
+.tab-viewer-status {
+  padding: 28px 16px;
+  text-align: center;
+  color: #4b5563;
+  font-size: .86rem;
+  font-weight: 600;
+}
+.tab-viewer-error {
+  padding: 16px;
+  color: #b91c1c;
+  background: #fef2f2;
+  font-size: .84rem;
+  font-weight: 600;
+}
+/* alphaTab playback cursor & active beat highlight */
+.at-cursor-bar {
+  background: rgba(108, 99, 255, 0.14);
+}
+.at-cursor-beat {
+  background: #6c63ff;
+  width: 3px !important;
+}
+.at-selection div {
+  background: rgba(245, 158, 11, 0.22);
+}
+.at-highlight * {
+  fill: #6c63ff;
+  stroke: #6c63ff;
+}
+
 
 

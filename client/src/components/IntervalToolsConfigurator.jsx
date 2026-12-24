@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import { useConfig } from '../contexts/ConfigContext';
 import { createMetronomeScheduler, playSoundByKey } from '../sounds';
 import {
@@ -8,6 +8,7 @@ import {
   METRONOME_PRESETS,
   TEMPO_PRESETS,
   BREATHING_PRESETS,
+  TABLATURE_PRESETS,
   CUE_SOUNDS,
   PHASE_SOUNDS,
   REACTION_SOUNDS,
@@ -16,6 +17,14 @@ import {
   clampBpm,
   clampInt
 } from '../utils/intervalTools';
+import {
+  ACCEPTED_TAB_INPUT_ATTR,
+  MAX_TAB_FILE_BYTES,
+  readTabFileAsDataUrl,
+  hasPlayableTabSource
+} from '../utils/tablatureHelper';
+
+const TablatureViewer = React.lazy(() => import('./TablatureViewer'));
 
 const TOOL_CATALOG = {
   [TOOL_TYPES.METRONOME]: { icon: '🥁', labelKey: 'Tools.MetronomeName', defaultLabel: 'Metronome' },
@@ -23,7 +32,8 @@ const TOOL_CATALOG = {
   [TOOL_TYPES.TEMPO_PACER]: { icon: '🏋️', labelKey: 'Tools.TempoName', defaultLabel: 'Tempo Pacer' },
   [TOOL_TYPES.BREATHING_PACER]: { icon: '🌬️', labelKey: 'Tools.BreathingName', defaultLabel: 'Guided Breathing' },
   [TOOL_TYPES.REACTION_CUE]: { icon: '⚡', labelKey: 'Tools.ReactionName', defaultLabel: 'Reaction Cues' },
-  [TOOL_TYPES.REP_COUNTER]: { icon: '🔢', labelKey: 'Tools.RepCounterName', defaultLabel: 'Rep / Round Counter' }
+  [TOOL_TYPES.REP_COUNTER]: { icon: '🔢', labelKey: 'Tools.RepCounterName', defaultLabel: 'Rep / Round Counter' },
+  [TOOL_TYPES.TABLATURE]: { icon: '🎸', labelKey: 'Tools.TablatureName', defaultLabel: 'Tablature / Score' }
 };
 
 export default function IntervalToolsConfigurator({ tools = [], onChange }) {
@@ -34,6 +44,9 @@ export default function IntervalToolsConfigurator({ tools = [], onChange }) {
     const m = tools.find((x) => x.type === TOOL_TYPES.METRONOME);
     return m ? String(m.config.bpm) : '120';
   });
+  const [tabFileError, setTabFileError] = useState('');
+  const [previewTabOpen, setPreviewTabOpen] = useState(false);
+  const tabFileInputRef = useRef(null);
   const previewSchedulerRef = useRef(null);
 
   useEffect(() => {
@@ -93,7 +106,33 @@ export default function IntervalToolsConfigurator({ tools = [], onChange }) {
 
   const removeTool = (type) => {
     if (type === TOOL_TYPES.METRONOME) stopPreview();
+    if (type === TOOL_TYPES.TABLATURE) {
+      setPreviewTabOpen(false);
+      setTabFileError('');
+    }
     onChange(tools.filter((tool) => tool.type !== type));
+  };
+
+  const handleTabFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setTabFileError('');
+    try {
+      const loaded = await readTabFileAsDataUrl(file, { maxSizeBytes: MAX_TAB_FILE_BYTES });
+      updateTool(
+        TOOL_TYPES.TABLATURE,
+        { enabled: true },
+        {
+          sourceType: 'file',
+          fileName: loaded.fileName,
+          fileDataUrl: loaded.fileDataUrl,
+          trackIndex: 0
+        }
+      );
+    } catch (err) {
+      setTabFileError(err.message || 'Could not load tablature file.');
+    }
   };
 
   const handleToggleTestMetronome = (metro) => {
@@ -645,6 +684,195 @@ export default function IntervalToolsConfigurator({ tools = [], onChange }) {
                     onChange={(e) => updateTool(TOOL_TYPES.REP_COUNTER, {}, { target: Number(e.target.value) })}
                   />
                 </div>
+              </div>
+            )}
+
+            {tool.type === TOOL_TYPES.TABLATURE && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {/* Source Mode Toggle */}
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className={`period-pill${cfg.sourceType === 'file' ? ' active' : ''}`}
+                      style={{ fontSize: '0.78rem', padding: '4px 12px' }}
+                      onClick={() => updateTool(TOOL_TYPES.TABLATURE, {}, { sourceType: 'file' })}
+                    >
+                      📁 {tr('Tools.TabSourceFile', 'Guitar Pro / MusicXML')}
+                    </button>
+                    <button
+                      type="button"
+                      className={`period-pill${cfg.sourceType !== 'file' ? ' active' : ''}`}
+                      style={{ fontSize: '0.78rem', padding: '4px 12px' }}
+                      onClick={() => updateTool(TOOL_TYPES.TABLATURE, {}, { sourceType: 'alphatex' })}
+                    >
+                      ✍️ {tr('Tools.TabSourceAlphaTex', 'AlphaTex (Quick Tab)')}
+                    </button>
+                  </div>
+
+                  {hasPlayableTabSource(cfg) && (
+                    <button
+                      type="button"
+                      className={`btn btn-xs ${previewTabOpen ? 'btn-primary' : 'btn-ghost'}`}
+                      onClick={() => setPreviewTabOpen((o) => !o)}
+                    >
+                      {previewTabOpen ? tr('Tools.TabHidePreview', 'Hide Preview') : `👁 ${tr('Tools.TabPreview', 'Preview Tab')}`}
+                    </button>
+                  )}
+                </div>
+
+                {cfg.sourceType === 'file' ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <input
+                      ref={tabFileInputRef}
+                      type="file"
+                      accept={ACCEPTED_TAB_INPUT_ATTR}
+                      style={{ display: 'none' }}
+                      onChange={handleTabFileChange}
+                    />
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        style={{ borderStyle: 'dashed' }}
+                        onClick={() => tabFileInputRef.current?.click()}
+                      >
+                        📤 {cfg.fileName ? tr('Tools.TabReplaceFile', 'Replace File') : tr('Tools.TabUploadFile', 'Upload .gp / .gp5 / .gpx / .xml')}
+                      </button>
+                      {cfg.fileName && (
+                        <span style={{ fontSize: '0.82rem', color: '#f59e0b', fontWeight: 600 }}>
+                          🎸 {cfg.fileName}
+                        </span>
+                      )}
+                    </div>
+                    <span style={{ fontSize: '0.74rem', color: 'var(--text-3)' }}>
+                      {tr('Tools.TabSupportedHint', 'Supports Guitar Pro (.gp, .gp3-.gp8, .gpx), MusicXML (.xml, .musicxml, .mxl) up to 750 KB. 100% offline.')}
+                    </span>
+                    {tabFileError && (
+                      <span className="form-error" role="alert">{tabFileError}</span>
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.75rem', color: 'var(--text-3)' }}>{tr('Tools.PresetsLabel', 'Presets')}:</span>
+                      {TABLATURE_PRESETS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          type="button"
+                          className="period-pill"
+                          style={{ fontSize: '0.74rem', padding: '3px 10px' }}
+                          onClick={() =>
+                            updateTool(
+                              TOOL_TYPES.TABLATURE,
+                              { enabled: true },
+                              { sourceType: 'alphatex', alphaTex: preset.alphaTex }
+                            )
+                          }
+                        >
+                          {preset.defaultLabel}
+                        </button>
+                      ))}
+                    </div>
+                    <textarea
+                      className="form-input form-textarea"
+                      rows={3}
+                      style={{ fontFamily: 'monospace', fontSize: '0.8rem' }}
+                      value={cfg.alphaTex}
+                      placeholder='\title "Warmup" \tempo 90 . 1.6 2.6 3.6 4.6 | 1.5 2.5 3.5 4.5'
+                      onChange={(e) => updateTool(TOOL_TYPES.TABLATURE, {}, { alphaTex: e.target.value })}
+                    />
+                  </div>
+                )}
+
+                {/* Playback & Display Settings */}
+                <div className="form-row-3">
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label">{tr('Tools.TabSpeed', 'Speed')}</label>
+                    <select
+                      className="form-select"
+                      value={[0.5, 0.75, 0.85, 1, 1.15, 1.25].includes(cfg.playbackSpeed) ? cfg.playbackSpeed : 1}
+                      onChange={(e) => updateTool(TOOL_TYPES.TABLATURE, {}, { playbackSpeed: Number(e.target.value) })}
+                    >
+                      <option value={0.5}>50%</option>
+                      <option value={0.75}>75%</option>
+                      <option value={0.85}>85%</option>
+                      <option value={1}>100%</option>
+                      <option value={1.15}>115%</option>
+                      <option value={1.25}>125%</option>
+                    </select>
+                  </div>
+
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label">{tr('Tools.TabTrack', 'Track #')}</label>
+                    <input
+                      className="form-input"
+                      type="number"
+                      min={1}
+                      max={32}
+                      value={(cfg.trackIndex || 0) + 1}
+                      onChange={(e) =>
+                        updateTool(TOOL_TYPES.TABLATURE, {}, { trackIndex: Math.max(0, (parseInt(e.target.value, 10) || 1) - 1) })
+                      }
+                      style={{ textAlign: 'center' }}
+                    />
+                  </div>
+
+                  <div className="form-group" style={{ marginBottom: 0 }}>
+                    <label className="form-label">{tr('Tools.TabZoom', 'Zoom')}</label>
+                    <select
+                      className="form-select"
+                      value={[0.8, 0.9, 1, 1.15, 1.3].includes(cfg.zoom) ? cfg.zoom : 1}
+                      onChange={(e) => updateTool(TOOL_TYPES.TABLATURE, {}, { zoom: Number(e.target.value) })}
+                    >
+                      <option value={0.8}>80%</option>
+                      <option value={0.9}>90%</option>
+                      <option value={1}>100%</option>
+                      <option value={1.15}>115%</option>
+                      <option value={1.3}>130%</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap', fontSize: '0.8rem' }}>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(cfg.loop)}
+                      onChange={(e) => updateTool(TOOL_TYPES.TABLATURE, {}, { loop: e.target.checked })}
+                    />
+                    <span>🔁 {tr('Tools.TabLoop', 'Loop score')}</span>
+                  </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(cfg.audioEnabled)}
+                      onChange={(e) => updateTool(TOOL_TYPES.TABLATURE, {}, { audioEnabled: e.target.checked })}
+                    />
+                    <span>🔊 {tr('Tools.TabAudio', 'SoundFont audio')}</span>
+                  </label>
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(cfg.syncWithPlayback)}
+                      disabled={!cfg.audioEnabled}
+                      onChange={(e) => updateTool(TOOL_TYPES.TABLATURE, {}, { syncWithPlayback: e.target.checked })}
+                    />
+                    <span>⚡ {tr('Tools.TabSyncTimer', 'Sync Play/Pause with interval')}</span>
+                  </label>
+                </div>
+
+                {previewTabOpen && hasPlayableTabSource(cfg) && (
+                  <Suspense fallback={<div style={{ fontSize: '.82rem', color: 'var(--text-3)' }}>{tr('Tools.TabLoading', 'Rendering tablature…')}</div>}>
+                    <TablatureViewer
+                      config={{ ...cfg, syncWithPlayback: false }}
+                      isIntervalRunning={false}
+                      isIntervalPaused={false}
+                      isIntervalIdle={true}
+                      height={240}
+                    />
+                  </Suspense>
+                )}
               </div>
             )}
           </div>

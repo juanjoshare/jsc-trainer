@@ -1,4 +1,4 @@
-const CACHE_NAME = 'jsctrainer-static-v6';
+const CACHE_NAME = 'jsctrainer-static-v7';
 const CORE_ASSETS = [
   '/',
   '/index.html',
@@ -59,6 +59,7 @@ self.addEventListener('fetch', (event) => {
   // Static assets: cache-first with background refresh
   if (
     url.pathname.startsWith('/assets/') ||
+    url.pathname.startsWith('/alphatab/') ||
     url.pathname.startsWith('/icons/') ||
     url.pathname === '/manifest.json' ||
     url.pathname === '/manifest.webmanifest'

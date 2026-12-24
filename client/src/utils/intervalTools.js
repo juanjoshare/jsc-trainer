@@ -15,7 +15,8 @@ export const TOOL_TYPES = {
   TEMPO_PACER: 'tempo_pacer',
   BREATHING_PACER: 'breathing_pacer',
   REACTION_CUE: 'reaction_cue',
-  REP_COUNTER: 'rep_counter'
+  REP_COUNTER: 'rep_counter',
+  TABLATURE: 'tablature'
 };
 
 export const ALL_TOOL_TYPE_LIST = [
@@ -24,7 +25,8 @@ export const ALL_TOOL_TYPE_LIST = [
   TOOL_TYPES.TEMPO_PACER,
   TOOL_TYPES.BREATHING_PACER,
   TOOL_TYPES.REACTION_CUE,
-  TOOL_TYPES.REP_COUNTER
+  TOOL_TYPES.REP_COUNTER,
+  TOOL_TYPES.TABLATURE
 ];
 
 export const METRONOME_SOUNDS = ['woodblock', 'click', 'beep', 'soft'];
@@ -48,6 +50,24 @@ export const BREATHING_PRESETS = [
   { id: 'box', label: '4-4-4-4', phases: [4, 4, 4, 4] },
   { id: 'relax', label: '4-7-8-0', phases: [4, 7, 8, 0] },
   { id: 'recover', label: '4-0-6-0', phases: [4, 0, 6, 0] }
+];
+
+export const TABLATURE_PRESETS = [
+  {
+    id: 'chromatic_1234',
+    defaultLabel: 'Chromatic 1-2-3-4',
+    alphaTex: '\\title "Chromatic 1-2-3-4" \\tempo 90 . 1.6.8 2.6.8 3.6.8 4.6.8 1.5.8 2.5.8 3.5.8 4.5.8 | 1.4.8 2.4.8 3.4.8 4.4.8 1.3.8 2.3.8 3.3.8 4.3.8'
+  },
+  {
+    id: 'pentatonic_am',
+    defaultLabel: 'A Minor Pentatonic',
+    alphaTex: '\\title "A Minor Pentatonic" \\tempo 100 . 5.6.8 8.6.8 5.5.8 7.5.8 5.4.8 7.4.8 5.3.8 7.3.8 | 5.2.8 8.2.8 5.1.8 8.1.8 8.1.8 5.1.8 8.2.8 5.2.8'
+  },
+  {
+    id: 'power_chords',
+    defaultLabel: 'Power Chord Groove',
+    alphaTex: '\\title "Power Chord Groove" \\tempo 110 . (5.6 7.5).4 (5.6 7.5).8 (5.6 7.5).8 (3.6 5.5).4 (3.6 5.5).4 | (1.6 3.5).4 (1.6 3.5).8 (1.6 3.5).8 (3.6 5.5).2'
+  }
 ];
 
 const createToolId = () =>
@@ -151,13 +171,44 @@ export function normalizeRepCounterConfig(raw = {}) {
   };
 }
 
+export function normalizeTablatureConfig(raw = {}) {
+  const sourceType = raw.sourceType === 'file' ? 'file' : 'alphatex';
+  const fileName = typeof raw.fileName === 'string' ? raw.fileName.trim().slice(0, 120) : '';
+  const rawDataUrl = typeof raw.fileDataUrl === 'string' ? raw.fileDataUrl : '';
+  const fileDataUrl = rawDataUrl.startsWith('data:') ? rawDataUrl : '';
+  const alphaTex = typeof raw.alphaTex === 'string' ? raw.alphaTex.slice(0, 20000) : '';
+  const trackIndex = clampInt(raw.trackIndex ?? 0, 0, 64, 0);
+  const rawSpeed = Number(raw.playbackSpeed);
+  const playbackSpeed = Number.isFinite(rawSpeed)
+    ? Number(Math.max(0.25, Math.min(2.0, rawSpeed)).toFixed(2))
+    : 1.0;
+  const rawZoom = Number(raw.zoom);
+  const zoom = Number.isFinite(rawZoom)
+    ? Number(Math.max(0.6, Math.min(1.6, rawZoom)).toFixed(2))
+    : 1.0;
+
+  return {
+    sourceType,
+    fileName,
+    fileDataUrl,
+    alphaTex,
+    trackIndex,
+    playbackSpeed,
+    loop: raw.loop !== undefined ? Boolean(raw.loop) : true,
+    audioEnabled: raw.audioEnabled !== undefined ? Boolean(raw.audioEnabled) : true,
+    syncWithPlayback: raw.syncWithPlayback !== undefined ? Boolean(raw.syncWithPlayback) : true,
+    zoom
+  };
+}
+
 const CONFIG_NORMALIZERS = {
   [TOOL_TYPES.METRONOME]: (raw) => normalizeMetronomeConfig(raw),
   [TOOL_TYPES.PERIODIC_CUE]: (raw) => normalizePeriodicCueConfig(raw),
   [TOOL_TYPES.TEMPO_PACER]: (raw) => normalizePhasePacerConfig(raw, [3, 1, 2, 0]),
   [TOOL_TYPES.BREATHING_PACER]: (raw) => normalizePhasePacerConfig(raw, [4, 4, 4, 4]),
   [TOOL_TYPES.REACTION_CUE]: (raw) => normalizeReactionCueConfig(raw),
-  [TOOL_TYPES.REP_COUNTER]: (raw) => normalizeRepCounterConfig(raw)
+  [TOOL_TYPES.REP_COUNTER]: (raw) => normalizeRepCounterConfig(raw),
+  [TOOL_TYPES.TABLATURE]: (raw) => normalizeTablatureConfig(raw)
 };
 
 export function normalizeToolConfig(type, rawConfig = {}) {
@@ -297,6 +348,19 @@ export function getIntervalToolBadges(interval) {
           color: '#43e97b',
           enabled: tool.enabled
         };
+      case TOOL_TYPES.TABLATURE: {
+        const speedPct = Math.round((cfg.playbackSpeed || 1) * 100);
+        const label = cfg.sourceType === 'file' && cfg.fileName ? cfg.fileName : 'AlphaTex';
+        const shortLabel = label.length > 18 ? `${label.slice(0, 16)}…` : label;
+        return {
+          key: tool.id,
+          type: tool.type,
+          icon: '🎸',
+          text: speedPct !== 100 ? `${shortLabel} · ${speedPct}%` : shortLabel,
+          color: '#f59e0b',
+          enabled: tool.enabled
+        };
+      }
       default:
         return {
           key: tool.id,

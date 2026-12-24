@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { getRoutine, createSession, updateSession } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
@@ -65,6 +65,9 @@ import EmbeddedMediaModal from '../components/EmbeddedMediaModal';
 import PipMiniTimer from '../components/PipMiniTimer';
 import IntervalResourceChips from '../components/IntervalResourceChips';
 import Modal from '../components/Modal';
+import { hasPlayableTabSource } from '../utils/tablatureHelper';
+
+const TablatureViewer = React.lazy(() => import('../components/TablatureViewer'));
 import {
   ArrowLeftIcon,
   PlayIcon,
@@ -129,6 +132,7 @@ export default function Playback() {
   const [activeEmbeddedMedia, setActiveEmbeddedMedia] = useState(null);
   const [blockedPopupMedia, setBlockedPopupMedia] = useState(null);
   const [nativeWebViewOpen, setNativeWebViewOpen] = useState(false);
+  const [tabExpanded, setTabExpanded] = useState(false);
   const pipSupported = useMemo(() => isDocumentPipSupported(), []);
   const [pipState, setPipState] = useState(null); // null | { win, container }
   const pipWinRef = useRef(null);
@@ -910,6 +914,8 @@ export default function Playback() {
   const activeReactionTool = !isPrep && current ? getToolByType(current, TOOL_TYPES.REACTION_CUE) : null;
   const activeRepCounter = !isPrep && current ? getToolByType(current, TOOL_TYPES.REP_COUNTER) : null;
   const activePeriodicTool = !isPrep && current ? getToolByType(current, TOOL_TYPES.PERIODIC_CUE) : null;
+  const activeTablatureTool = !isPrep && current ? getToolByType(current, TOOL_TYPES.TABLATURE) : null;
+  const hasActiveTablature = Boolean(activeTablatureTool && hasPlayableTabSource(activeTablatureTool.config));
 
   const effectiveMetronomeBpm = activeMetronome
     ? clampBpm(bpmOverrides[timerState.currentIdx] ?? activeMetronome.config.bpm)
@@ -941,6 +947,13 @@ export default function Playback() {
     closeNativeWebViewNow();
     closePip();
   }, [closePopupIfAutoOpened, closeNativeWebViewNow, closePip]);
+
+  // Close expanded tablature modal if switching to an interval without tablature
+  useEffect(() => {
+    if (!hasActiveTablature && tabExpanded) {
+      setTabExpanded(false);
+    }
+  }, [hasActiveTablature, tabExpanded]);
 
   // Keep Document PiP theme synchronized if user switches theme
   useEffect(() => {
@@ -1358,6 +1371,56 @@ export default function Playback() {
         />
       )}
 
+      {/* Expanded Tablature Modal */}
+      {tabExpanded && hasActiveTablature && (
+        <Modal
+          title={
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <span>🎸 {activeTablatureTool.config.fileName || (t('Tools.TablatureName') || 'Tablature')}</span>
+              {timerState.status !== TIMER_STATUS.IDLE && timerState.status !== TIMER_STATUS.DONE && (
+                <span
+                  className="type-badge"
+                  style={{
+                    background: 'var(--surface-2)',
+                    border: `1px solid ${currentResolved.color}`,
+                    color: currentResolved.color,
+                    fontVariantNumeric: 'tabular-nums',
+                    fontSize: '.82rem',
+                    padding: '2px 10px'
+                  }}
+                >
+                  {formatTimeMMSS(remainingSec)}
+                </span>
+              )}
+            </span>
+          }
+          size="lg"
+          onClose={() => setTabExpanded(false)}
+          closeLabel={t('Common.Close') || 'Close'}
+          footer={
+            <button type="button" className="btn btn-primary" onClick={() => setTabExpanded(false)}>
+              {t('Common.Close') || 'Close'}
+            </button>
+          }
+        >
+          <div className="modal-body" style={{ padding: 12 }}>
+            <Suspense fallback={<div style={{ padding: 24, textAlign: 'center', color: 'var(--text-3)' }}>{t('Tools.TabLoading') || 'Rendering tablature…'}</div>}>
+              <TablatureViewer
+                key={`expanded_${timerState.currentIdx}_${activeTablatureTool.id}`}
+                config={activeTablatureTool.config}
+                isIntervalRunning={timerState.status === TIMER_STATUS.RUNNING}
+                isIntervalPaused={timerState.status === TIMER_STATUS.PAUSED}
+                isIntervalIdle={timerState.status === TIMER_STATUS.IDLE}
+                masterMuted={muted || config?.soundEnabled === false}
+                masterVolume={volume}
+                expanded
+                onToggleExpand={() => setTabExpanded(false)}
+              />
+            </Suspense>
+          </div>
+        </Modal>
+      )}
+
       {/* Confirm Stop / Save Partial Modal */}
       {showEndConfirm && (
         <Modal
@@ -1683,9 +1746,26 @@ export default function Playback() {
             </div>
           )}
 
-          {/* Active Tools Widgets (Periodic summary, Tempo, Breathing, Reaction, Rep Counter) */}
-          {!isPrep && (activeTempoTool || activeBreathingTool || activeReactionTool || activeRepCounter || activePeriodicTool) && (
-            <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center' }}>
+          {/* Active Tools Widgets (Periodic summary, Tempo, Breathing, Reaction, Rep Counter, Tablature) */}
+          {!isPrep && (activeTempoTool || activeBreathingTool || activeReactionTool || activeRepCounter || activePeriodicTool || hasActiveTablature) && (
+            <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 10, alignItems: 'center', width: '100%' }}>
+              {hasActiveTablature && !tabExpanded && (
+                <div style={{ width: '100%', maxWidth: 680, textAlign: 'left' }}>
+                  <Suspense fallback={<div style={{ padding: 16, textAlign: 'center', color: 'var(--text-3)', fontSize: '.84rem' }}>{t('Tools.TabLoading') || 'Rendering tablature…'}</div>}>
+                    <TablatureViewer
+                      key={`inline_${timerState.currentIdx}_${activeTablatureTool.id}`}
+                      config={activeTablatureTool.config}
+                      isIntervalRunning={timerState.status === TIMER_STATUS.RUNNING}
+                      isIntervalPaused={timerState.status === TIMER_STATUS.PAUSED}
+                      isIntervalIdle={timerState.status === TIMER_STATUS.IDLE}
+                      masterMuted={muted || config?.soundEnabled === false}
+                      masterVolume={volume}
+                      height={270}
+                      onToggleExpand={() => setTabExpanded(true)}
+                    />
+                  </Suspense>
+                </div>
+              )}
               {activePeriodicTool && (
                 <div style={{ fontSize: '.78rem', color: '#fbbf24', opacity: 0.9 }}>
                   🔔 {activePeriodicTool.config.intervalSec > 0 ? `${activePeriodicTool.config.intervalSec}s` : ''}
