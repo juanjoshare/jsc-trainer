@@ -57,9 +57,11 @@ import {
   DEFAULT_PIP_WIDTH,
   DEFAULT_PIP_HEIGHT,
   isDocumentPipSupported,
+  isVideoPipSupported,
   routineHasExternalOrNonEmbeddableLinks,
   openDocumentPipWindow,
-  closeDocumentPipWindow
+  closeDocumentPipWindow,
+  createVideoPipController
 } from '../utils/documentPip';
 import {
   isSidePanelCompanionActive,
@@ -140,9 +142,15 @@ export default function Playback() {
   const [nativeWebViewOpen, setNativeWebViewOpen] = useState(false);
   const [tabExpanded, setTabExpanded] = useState(false);
   const [sidePanelActive, setSidePanelActive] = useState(() => isSidePanelCompanionActive());
-  const pipSupported = useMemo(() => isDocumentPipSupported(), []);
-  const [pipState, setPipState] = useState(null); // null | { win, container }
+  const docPipSupported = useMemo(() => isDocumentPipSupported(), []);
+  const videoPipSupported = useMemo(() => !docPipSupported && isVideoPipSupported(), [docPipSupported]);
+  const pipSupported = docPipSupported || videoPipSupported;
+  const [pipState, setPipState] = useState(null); // null | { win, container } (Document PiP)
+  const [videoPipActive, setVideoPipActive] = useState(false); // Canvas Video PiP (works on HTTP LAN)
   const pipWinRef = useRef(null);
+  const videoPipCtrlRef = useRef(null);
+  const pipSnapshotRef = useRef({});
+  const isAnyPipOpen = Boolean(pipState || videoPipActive);
   const [flash, setFlash] = useState(null);
   const [startedAtIso, setStartedAtIso] = useState(null);
   const [completedAtIso, setCompletedAtIso] = useState(null);
@@ -203,42 +211,80 @@ export default function Playback() {
       pipWinRef.current = null;
     }
     setPipState(null);
+    if (videoPipCtrlRef.current) {
+      videoPipCtrlRef.current.close();
+    }
+    setVideoPipActive(false);
   }, []);
 
   const openPip = useCallback(async () => {
     if (!pipSupported) return false;
-    if (pipWinRef.current && !pipWinRef.current.closed) {
-      try {
-        pipWinRef.current.focus?.();
-      } catch {
-        // ignore focus error
+    if (docPipSupported) {
+      if (pipWinRef.current && !pipWinRef.current.closed) {
+        try {
+          pipWinRef.current.focus?.();
+        } catch {
+          // ignore focus error
+        }
+        return true;
       }
-      return true;
+      const res = await openDocumentPipWindow({
+        width: DEFAULT_PIP_WIDTH,
+        height: DEFAULT_PIP_HEIGHT,
+        title: routine?.name ? `${routine.name} · JSCTrainer` : 'JSCTrainer Mini-Timer',
+        onClose: () => {
+          pipWinRef.current = null;
+          setPipState(null);
+        }
+      });
+      if (res.opened) {
+        pipWinRef.current = res.win;
+        setPipState({ win: res.win, container: res.container });
+        return true;
+      }
+      return false;
     }
-    const res = await openDocumentPipWindow({
-      width: DEFAULT_PIP_WIDTH,
-      height: DEFAULT_PIP_HEIGHT,
-      title: routine?.name ? `${routine.name} · JSCTrainer` : 'JSCTrainer Mini-Timer',
-      onClose: () => {
-        pipWinRef.current = null;
-        setPipState(null);
+
+    if (videoPipSupported && videoPipCtrlRef.current) {
+      if (videoPipCtrlRef.current.isOpen()) {
+        setVideoPipActive(true);
+        return true;
       }
-    });
-    if (res.opened) {
-      pipWinRef.current = res.win;
-      setPipState({ win: res.win, container: res.container });
-      return true;
+      const res = await videoPipCtrlRef.current.open(pipSnapshotRef.current);
+      if (res.opened) {
+        setVideoPipActive(true);
+        return true;
+      }
     }
     return false;
-  }, [pipSupported, routine?.name]);
+  }, [pipSupported, docPipSupported, videoPipSupported, routine?.name]);
 
   const togglePip = useCallback(() => {
-    if (pipWinRef.current && !pipWinRef.current.closed) {
+    const isDocOpen = Boolean(pipWinRef.current && !pipWinRef.current.closed);
+    const isVidOpen = Boolean(videoPipCtrlRef.current?.isOpen());
+    if (isDocOpen || isVidOpen) {
       closePip();
     } else {
       openPip();
     }
   }, [closePip, openPip]);
+
+  // Pre-warm Canvas Video PiP stream when Document PiP is unavailable (e.g. plain HTTP LAN)
+  useEffect(() => {
+    if (!videoPipSupported || sidePanelActive) return undefined;
+    const ctrl = createVideoPipController({
+      onClose: () => setVideoPipActive(false)
+    });
+    videoPipCtrlRef.current = ctrl;
+    ctrl.prewarm(pipSnapshotRef.current);
+    return () => {
+      ctrl.destroy();
+      if (videoPipCtrlRef.current === ctrl) {
+        videoPipCtrlRef.current = null;
+      }
+      setVideoPipActive(false);
+    };
+  }, [videoPipSupported, sidePanelActive]);
 
   const openMediaResource = useCallback(
     (media, { isAuto = false } = {}) => {
@@ -302,11 +348,13 @@ export default function Playback() {
           mediaAutoOpenedRef.current = false;
           setActiveEmbeddedMedia(null);
         }
-        const winSize = pipSupported ? { width: 1220, height: 840 } : undefined;
-        const res = openFloatingMediaWindow(media.item.url, popupWindowRef.current, winSize);
-        if (pipSupported && (!pipWinRef.current || pipWinRef.current.closed)) {
+        // Trigger Always-on-Top Mini-Timer PiP first while click gesture is active,
+        // then open the external website in a full-size reusable browser tab.
+        const pipOpenAlready = Boolean((pipWinRef.current && !pipWinRef.current.closed) || videoPipCtrlRef.current?.isOpen());
+        if (pipSupported && !pipOpenAlready) {
           openPip();
         }
+        const res = openFloatingMediaWindow(media.item.url, popupWindowRef.current);
         if (res.opened) {
           popupWindowRef.current = res.win;
           popupAutoOpenedRef.current = Boolean(isAuto);
@@ -693,13 +741,14 @@ export default function Playback() {
     timerStateRef.current = next;
     setTimerState(next);
 
-    // Auto-launch Document PiP Mini-Timer on Start (user gesture) when routine uses external/non-embeddable links
+    // Auto-launch Always-on-Top Mini-Timer PiP on Start (user gesture) when routine uses external/non-embeddable links
     // (Skipped when running inside the Chrome/Edge Side Panel Companion since JSCTrainer is already docked.)
+    const pipOpenAlready = Boolean((pipWinRef.current && !pipWinRef.current.closed) || videoPipCtrlRef.current?.isOpen());
     if (
       !sidePanelActive &&
       pipSupported &&
       routineHasExternalOrNonEmbeddableLinks(queue) &&
-      (!pipWinRef.current || pipWinRef.current.closed)
+      !pipOpenAlready
     ) {
       openPip();
     }
@@ -982,6 +1031,60 @@ export default function Playback() {
       setTabExpanded(false);
     }
   }, [hasActiveTablature, tabExpanded]);
+
+  // Keep Canvas Video PiP frame continuously updated when active (works on plain HTTP LAN)
+  useEffect(() => {
+    const curIv = queue[timerState.currentIdx] || null;
+    const nextItem = queue[timerState.currentIdx + 1] || null;
+    const prep = timerState.status === TIMER_STATUS.PREP;
+    const resolved = curIv ? resolveType(curIv.type, curIv.customColor) : { label: '—', color: '#6c63ff', icon: '' };
+    const nextRes = nextItem ? resolveType(nextItem.type, nextItem.customColor) : null;
+    const remSec = prep
+      ? Math.ceil(timerState.prepRemainingMs / 1000)
+      : Math.ceil(timerState.intervalRemainingMs / 1000);
+    const durSec = curIv ? intervalToSeconds(curIv) : 1;
+    const elapsedSec = prep ? 0 : Math.max(0, durSec - timerState.intervalRemainingMs / 1000);
+    const pct = prep
+      ? Math.min(100, Math.round(((timerState.prepTotalMs - timerState.prepRemainingMs) / Math.max(1, timerState.prepTotalMs)) * 100))
+      : durSec > 0
+      ? Math.min(100, Math.round((elapsedSec / durSec) * 100))
+      : 0;
+
+    const snapshot = {
+      theme: config?.theme || 'obsidian',
+      accentColor: prep ? '#fbbf24' : resolved.color,
+      typeLabel: prep ? (t('Playback.GetReady') || 'Prepare') : `${resolved.icon ? `${resolved.icon} ` : ''}${resolved.label}`,
+      stepText: queue.length > 0 ? `${timerState.currentIdx + 1}/${queue.length}` : '',
+      timerText: formatTimeMMSS(remSec),
+      description: prep ? (routine?.name || '') : (curIv?.description || resolved.label || routine?.name || ''),
+      routineName: routine?.name || '',
+      nextText: nextItem && nextRes ? `${t('Playback.NextUp') || 'Next'}: ${nextItem.description || nextRes.label}` : '',
+      intervalPct: pct,
+      isPaused: timerState.status === TIMER_STATUS.PAUSED,
+      metronomeBpm: !prep && activeMetronome ? effectiveMetronomeBpm : null,
+      beatsPerBar: activeMetronome?.config?.beatsPerBar || 4,
+      activeBeat,
+      metronomeMuted
+    };
+    pipSnapshotRef.current = snapshot;
+    if (videoPipCtrlRef.current) {
+      videoPipCtrlRef.current.render(snapshot);
+    }
+  }, [
+    queue,
+    routine?.name,
+    timerState.status,
+    timerState.currentIdx,
+    Math.ceil(timerState.intervalRemainingMs / 1000),
+    Math.ceil(timerState.prepRemainingMs / 1000),
+    activeMetronome,
+    effectiveMetronomeBpm,
+    activeBeat,
+    metronomeMuted,
+    config?.theme,
+    resolveType,
+    t
+  ]);
 
   // Keep Document PiP theme synchronized if user switches theme
   useEffect(() => {
@@ -1303,11 +1406,11 @@ export default function Playback() {
             setActiveEmbeddedMedia(null);
           }}
           onOpenFloating={(url) => {
-            const winSize = pipSupported ? { width: 1220, height: 840 } : undefined;
-            const res = openFloatingMediaWindow(url, popupWindowRef.current, winSize);
-            if (pipSupported && (!pipWinRef.current || pipWinRef.current.closed)) {
+            const pipOpenAlready = Boolean((pipWinRef.current && !pipWinRef.current.closed) || videoPipCtrlRef.current?.isOpen());
+            if (pipSupported && !pipOpenAlready) {
               openPip();
             }
+            const res = openFloatingMediaWindow(url, popupWindowRef.current);
             if (res.opened) {
               popupWindowRef.current = res.win;
               popupAutoOpenedRef.current = false;
@@ -1317,11 +1420,11 @@ export default function Playback() {
           }}
           onAutoFallback={(url, fallbackMedia) => {
             const wasAuto = mediaAutoOpenedRef.current;
-            const winSize = pipSupported ? { width: 1220, height: 840 } : undefined;
-            const res = openFloatingMediaWindow(url, popupWindowRef.current, winSize);
-            if (pipSupported && (!pipWinRef.current || pipWinRef.current.closed)) {
+            const pipOpenAlready = Boolean((pipWinRef.current && !pipWinRef.current.closed) || videoPipCtrlRef.current?.isOpen());
+            if (pipSupported && !pipOpenAlready) {
               openPip();
             }
+            const res = openFloatingMediaWindow(url, popupWindowRef.current);
             if (res.opened) {
               popupWindowRef.current = res.win;
               popupAutoOpenedRef.current = wasAuto;
@@ -1513,11 +1616,11 @@ export default function Playback() {
           ) : pipSupported ? (
             <button
               type="button"
-              className={`btn playback-touch-btn ${pipState ? 'btn-primary' : 'btn-ghost'}`}
+              className={`btn playback-touch-btn ${isAnyPipOpen ? 'btn-primary' : 'btn-ghost'}`}
               onClick={togglePip}
-              aria-pressed={Boolean(pipState)}
-              aria-label={pipState ? (t('Pip.CloseMiniTimer') || 'Close Mini-Timer') : (t('Pip.OpenMiniTimer') || 'Open floating Mini-Timer')}
-              title={pipState ? (t('Pip.CloseMiniTimer') || 'Close Mini-Timer') : (t('Pip.OpenMiniTimer') || 'Open floating Mini-Timer')}
+              aria-pressed={isAnyPipOpen}
+              aria-label={isAnyPipOpen ? (t('Pip.CloseMiniTimer') || 'Close Mini-Timer') : (t('Pip.OpenMiniTimer') || 'Open floating Mini-Timer')}
+              title={isAnyPipOpen ? (t('Pip.CloseMiniTimer') || 'Close Mini-Timer') : (t('Pip.OpenMiniTimer') || 'Open floating Mini-Timer')}
             >
               <PictureInPictureIcon size={18} />
               <span>{t('Pip.ButtonLabel') || 'Mini-Timer'}</span>

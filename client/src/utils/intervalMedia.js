@@ -308,16 +308,18 @@ export function openFloatingMediaWindow(rawUrl, existingWin = null, options = {}
     return { opened: false, win: existingWin || null, reason: 'unavailable' };
   }
 
-  const width = Math.max(480, Math.round(Number(options.width) || 1020));
-  const height = Math.max(400, Math.round(Number(options.height) || 760));
+  let features;
+  if (options.asPopup) {
+    const width = Math.max(480, Math.round(Number(options.width) || 1220));
+    const height = Math.max(400, Math.round(Number(options.height) || 840));
+    features = `width=${width},height=${height},resizable=yes,scrollbars=yes`;
+  }
 
   let win = null;
   try {
-    win = window.open(
-      safeUrl,
-      'jsc_media_window',
-      `width=${width},height=${height},resizable=yes,scrollbars=yes`
-    );
+    win = features
+      ? window.open(safeUrl, 'jsc_media_window', features)
+      : window.open(safeUrl, 'jsc_media_window');
   } catch {
     win = null;
   }

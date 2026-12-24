@@ -2,10 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isDocumentPipSupported,
+  isVideoPipSupported,
+  isAnyMiniTimerPipSupported,
   routineHasExternalOrNonEmbeddableLinks,
   copyStylesToPipWindow,
   openDocumentPipWindow,
-  closeDocumentPipWindow
+  closeDocumentPipWindow,
+  drawMiniTimerCanvas
 } from '../../client/src/utils/documentPip.js';
 import {
   clearEmbeddabilityCache,
@@ -210,4 +213,46 @@ test('openDocumentPipWindow handles unsupported browsers and denied activation g
   });
   assert.equal(denied.opened, false);
   assert.equal(denied.reason, 'denied');
+});
+
+test('isVideoPipSupported and drawMiniTimerCanvas support HTTP fallback PiP cleanly', () => {
+  assert.equal(isVideoPipSupported({ pictureInPictureEnabled: false }, { hasVideoProto: true, hasCanvasProto: true }), false);
+  assert.equal(isVideoPipSupported({ pictureInPictureEnabled: true }, { hasVideoProto: true, hasCanvasProto: true }), true);
+  assert.equal(isAnyMiniTimerPipSupported({}, { pictureInPictureEnabled: true }), false); // no HTMLVideoElement in Node
+
+  const drawnTexts = [];
+  const fakeCtx = {
+    fillStyle: '',
+    font: '',
+    textBaseline: '',
+    fillRect() {},
+    beginPath() {},
+    moveTo() {},
+    arcTo() {},
+    arc() {},
+    closePath() {},
+    fill() {},
+    measureText(str) { return { width: String(str).length * 10 }; },
+    fillText(text) { drawnTexts.push(String(text)); }
+  };
+
+  drawMiniTimerCanvas(fakeCtx, 680, 360, {
+    theme: 'obsidian',
+    accentColor: '#6c63ff',
+    typeLabel: 'Work',
+    stepText: '2/6',
+    timerText: '00:45',
+    description: 'Blackened Riff',
+    nextText: 'Next: Rest',
+    intervalPct: 50,
+    isPaused: false,
+    metronomeBpm: 120,
+    beatsPerBar: 4,
+    activeBeat: 1,
+    metronomeMuted: false
+  });
+
+  assert.ok(drawnTexts.includes('00:45'));
+  assert.ok(drawnTexts.some((t) => t.includes('120 BPM')));
+  assert.ok(drawnTexts.some((t) => t.includes('Blackened Riff')));
 });
