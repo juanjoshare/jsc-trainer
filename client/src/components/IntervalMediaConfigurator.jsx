@@ -22,6 +22,11 @@ import {
   openNativeEmbeddedWebView
 } from '../utils/nativePlatform';
 import {
+  isSidePanelCompanionActive,
+  shouldUseSidePanelCompanion,
+  openUrlInSidePanelCompanion
+} from '../utils/companionBridge';
+import {
   ChevronDownIcon,
   ExternalLinkIcon,
   EyeIcon,
@@ -398,6 +403,8 @@ export default function IntervalMediaConfigurator({
                                   title: lnk.title || '',
                                   showWorkoutControls: false
                                 });
+                              } else if (shouldUseSidePanelCompanion({ isCompanionActive: isSidePanelCompanionActive(), media })) {
+                                openUrlInSidePanelCompanion(lnk.url, lnk.title || '');
                               } else if (shouldAutoOpenInPopup(lnk)) {
                                 const res = openFloatingMediaWindow(lnk.url);
                                 if (!res.opened) {

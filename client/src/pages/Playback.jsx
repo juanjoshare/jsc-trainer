@@ -61,6 +61,12 @@ import {
   openDocumentPipWindow,
   closeDocumentPipWindow
 } from '../utils/documentPip';
+import {
+  isSidePanelCompanionActive,
+  subscribeSidePanelCompanion,
+  shouldUseSidePanelCompanion,
+  openUrlInSidePanelCompanion
+} from '../utils/companionBridge';
 import EmbeddedMediaModal from '../components/EmbeddedMediaModal';
 import PipMiniTimer from '../components/PipMiniTimer';
 import IntervalResourceChips from '../components/IntervalResourceChips';
@@ -133,6 +139,7 @@ export default function Playback() {
   const [blockedPopupMedia, setBlockedPopupMedia] = useState(null);
   const [nativeWebViewOpen, setNativeWebViewOpen] = useState(false);
   const [tabExpanded, setTabExpanded] = useState(false);
+  const [sidePanelActive, setSidePanelActive] = useState(() => isSidePanelCompanionActive());
   const pipSupported = useMemo(() => isDocumentPipSupported(), []);
   const [pipState, setPipState] = useState(null); // null | { win, container }
   const pipWinRef = useRef(null);
@@ -276,6 +283,19 @@ export default function Playback() {
         return true;
       }
 
+      // Chrome/Edge Side Panel Companion Extension: open webpages/PDFs/popup links in main tab
+      if (shouldUseSidePanelCompanion({ isCompanionActive: sidePanelActive, media })) {
+        if (mediaAutoOpenedRef.current) {
+          mediaAutoOpenedRef.current = false;
+          setActiveEmbeddedMedia(null);
+        }
+        const res = openUrlInSidePanelCompanion(media.item.url, media.item.title || '');
+        if (res.sent) {
+          setBlockedPopupMedia(null);
+          return true;
+        }
+      }
+
       const isPopup = media.kind === 'link' && shouldAutoOpenInPopup(media.item);
       if (isPopup) {
         if (mediaAutoOpenedRef.current) {
@@ -305,8 +325,10 @@ export default function Playback() {
       setActiveEmbeddedMedia(media);
       return true;
     },
-    [closePopupIfAutoOpened, closeNativeWebViewIfAutoOpened, pipSupported, openPip, resolveType, routine?.name, t]
+    [closePopupIfAutoOpened, closeNativeWebViewIfAutoOpened, pipSupported, openPip, resolveType, routine?.name, t, sidePanelActive]
   );
+
+  useEffect(() => subscribeSidePanelCompanion(setSidePanelActive), []);
 
   // Prefetch embeddability headers for webpage links so popup fallback is instant & gesture-safe
   useEffect(() => {
@@ -672,7 +694,13 @@ export default function Playback() {
     setTimerState(next);
 
     // Auto-launch Document PiP Mini-Timer on Start (user gesture) when routine uses external/non-embeddable links
-    if (pipSupported && routineHasExternalOrNonEmbeddableLinks(queue) && (!pipWinRef.current || pipWinRef.current.closed)) {
+    // (Skipped when running inside the Chrome/Edge Side Panel Companion since JSCTrainer is already docked.)
+    if (
+      !sidePanelActive &&
+      pipSupported &&
+      routineHasExternalOrNonEmbeddableLinks(queue) &&
+      (!pipWinRef.current || pipWinRef.current.closed)
+    ) {
       openPip();
     }
 
@@ -1469,7 +1497,20 @@ export default function Playback() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          {pipSupported && (
+          {sidePanelActive ? (
+            <span
+              className="section-level-badge"
+              style={{
+                background: 'rgba(67, 233, 123, 0.14)',
+                color: '#43e97b',
+                border: '1px solid rgba(67, 233, 123, 0.35)',
+                fontSize: '.72rem'
+              }}
+              title="Chrome/Edge Side Panel Companion active"
+            >
+              Side Panel
+            </span>
+          ) : pipSupported ? (
             <button
               type="button"
               className={`btn playback-touch-btn ${pipState ? 'btn-primary' : 'btn-ghost'}`}
@@ -1481,7 +1522,7 @@ export default function Playback() {
               <PictureInPictureIcon size={18} />
               <span>{t('Pip.ButtonLabel') || 'Mini-Timer'}</span>
             </button>
-          )}
+          ) : null}
           <button
             type="button"
             className="btn btn-ghost playback-touch-btn"

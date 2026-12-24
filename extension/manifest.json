@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "JSCTrainer Side Panel Companion",
+  "version": "1.0.0",
+  "description": "Keep JSCTrainer docked in Chrome/Edge Side Panel while Songsterr, tabs, docs, and external interval links open automatically in the main browser tab.",
+  "permissions": [
+    "sidePanel",
+    "tabs",
+    "storage"
+  ],
+  "action": {
+    "default_title": "Open JSCTrainer Side Panel",
+    "default_icon": {
+      "128": "icons/icon-192.png"
+    }
+  },
+  "icons": {
+    "128": "icons/icon-192.png"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  }
+}

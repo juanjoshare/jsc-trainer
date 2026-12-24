@@ -27,6 +27,11 @@ import {
   shouldUseNativeEmbeddedWebView,
   openNativeEmbeddedWebView
 } from '../utils/nativePlatform';
+import {
+  isSidePanelCompanionActive,
+  shouldUseSidePanelCompanion,
+  openUrlInSidePanelCompanion
+} from '../utils/companionBridge';
 import SectionItemEditor from './SectionItemEditor';
 import IntervalResourceChips from './IntervalResourceChips';
 import EmbeddedMediaModal from './EmbeddedMediaModal';
@@ -173,6 +178,8 @@ export default function IntervalListEditor({
         title: media.item.title || '',
         showWorkoutControls: false
       });
+    } else if (shouldUseSidePanelCompanion({ isCompanionActive: isSidePanelCompanionActive(), media })) {
+      openUrlInSidePanelCompanion(media.item.url, media.item.title || '');
     } else if (media?.kind === 'link' && shouldAutoOpenInPopup(media.item)) {
       openFloatingMediaWindow(media.item.url);
     } else {

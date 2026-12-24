@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>JSCTrainer Side Panel</title>
+    <link rel="stylesheet" href="sidepanel.css" />
+  </head>
+  <body>
+    <header class="sp-bar">
+      <div class="sp-brand">
+        <span id="status-dot" class="sp-dot" title="Estado de conexión"></span>
+        <span class="sp-title">JSCTrainer</span>
+        <span id="host-badge" class="sp-host"></span>
+      </div>
+      <div class="sp-actions">
+        <button id="btn-reload" type="button" class="sp-btn" title="Recargar JSCTrainer">↻</button>
+        <button id="btn-full-tab" type="button" class="sp-btn" title="Abrir JSCTrainer en pestaña completa (útil para iniciar sesión con Google)">↗</button>
+        <button id="btn-settings" type="button" class="sp-btn" title="Configurar URL del servidor">⚙</button>
+      </div>
+    </header>
+
+    <section id="settings-panel" class="sp-settings hidden">
+      <label class="sp-label" for="server-url-input">URL de JSCTrainer</label>
+      <div class="sp-row">
+        <input id="server-url-input" type="url" class="sp-input" placeholder="http://192.168.0.177:8017" />
+        <button id="btn-save-url" type="button" class="sp-btn sp-btn-primary">Guardar</button>
+      </div>
+      <div class="sp-presets">
+        <button type="button" class="sp-chip" data-url="http://192.168.0.177:8017">Producción (192.168.0.177:8017)</button>
+        <button type="button" class="sp-chip" data-url="http://localhost:5173">Dev local (localhost:5173)</button>
+      </div>
+      <p id="settings-error" class="sp-error hidden"></p>
+      <p class="sp-hint">
+        Los enlaces externos de tus intervalos (Songsterr, Ultimate Guitar, Notion, docs…) se abrirán automáticamente en la pestaña principal izquierda.
+      </p>
+    </section>
+
+    <main class="sp-main">
+      <iframe
+        id="jsc-frame"
+        title="JSCTrainer"
+        allow="autoplay; clipboard-write; wake-lock; fullscreen"
+      ></iframe>
+    </main>
+
+    <script src="sidepanel.js"></script>
+  </body>
+</html>
