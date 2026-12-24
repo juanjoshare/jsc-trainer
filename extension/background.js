@@ -1,9 +1,19 @@
 const STORAGE_KEY_TAB_MAP = 'jsc_companion_tab_by_window';
 
-// Open the Side Panel automatically when clicking the toolbar icon
-if (chrome.sidePanel && chrome.sidePanel.setPanelBehavior) {
-  chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+function configureSidePanel() {
+  if (!chrome.sidePanel) return;
+  if (typeof chrome.sidePanel.setPanelBehavior === 'function') {
+    chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true }).catch(() => {});
+  }
+  if (typeof chrome.sidePanel.setOptions === 'function') {
+    chrome.sidePanel.setOptions({ path: 'sidepanel.html', enabled: true }).catch(() => {});
+  }
 }
+
+// Configure on load, install/update, and browser startup
+configureSidePanel();
+chrome.runtime.onInstalled.addListener(configureSidePanel);
+chrome.runtime.onStartup.addListener(configureSidePanel);
 
 function isValidHttpUrl(rawUrl) {
   if (typeof rawUrl !== 'string' || !rawUrl.trim()) return false;
