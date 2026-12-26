@@ -310,3 +310,43 @@ test('api.deleteSectionTemplate unlinks deleted child template from both routine
   assert.equal(reloadedRoutine.items[0].sourceTemplateId, undefined);
   assert.equal(reloadedRoutine.items[0].items[0].description, 'Burpees');
 });
+
+test('api.updateSectionTemplate preserves completionMode manual when saving and cascading to routines', async () => {
+  globalThis.localStorage.clear();
+  api.setAuthSession(null);
+
+  const tpl = await api.saveSectionAsTemplate({
+    name: 'Repetition Drill',
+    items: [
+      { itemType: 'interval', duration: 30, unit: 'seconds', completionMode: 'timed', type: 'work', description: 'Scales' }
+    ]
+  });
+
+  const routine = await api.createRoutine({
+    name: 'Guitar Practice',
+    items: [
+      {
+        itemType: 'section',
+        name: tpl.name,
+        sourceTemplateId: tpl.id,
+        sourceTemplateVersion: tpl.version,
+        items: tpl.items
+      }
+    ]
+  });
+
+  await api.updateSectionTemplate(tpl.id, {
+    name: 'Repetition Drill',
+    propagateToRoutines: true,
+    items: [
+      { itemType: 'interval', duration: 30, unit: 'seconds', completionMode: 'manual', type: 'work', description: 'Scales (manual)' }
+    ]
+  });
+
+  const reloadedTpl = await api.getSectionTemplate(tpl.id);
+  assert.equal(reloadedTpl.items[0].completionMode, 'manual');
+
+  const reloadedRoutine = await api.getRoutine(routine.id);
+  assert.equal(reloadedRoutine.items[0].items[0].completionMode, 'manual');
+  assert.equal(reloadedRoutine.items[0].items[0].description, 'Scales (manual)');
+});

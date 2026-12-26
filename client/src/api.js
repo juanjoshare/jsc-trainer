@@ -323,6 +323,7 @@ export function normalizeTreeItems(rawItems) {
       itemType: 'interval',
       duration: Math.max(1, Number(item.duration) || 30),
       unit: item.unit === 'minutes' ? 'minutes' : 'seconds',
+      completionMode: item.completionMode === 'manual' ? 'manual' : 'timed',
       type: item.type || 'work',
       customColor: item.customColor || null,
       description: item.description?.trim() || '',
