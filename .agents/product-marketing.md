@@ -1,7 +1,7 @@
 # Product Marketing Context — JSCTrainer
 
-**Document version:** v1
-**Last updated:** 2026-12-24
+**Document version:** v2
+**Last updated:** 2026-12-26
 
 ## Product Overview
 **One-liner:** Diseña, reutiliza y ejecuta rutinas por intervalos con precisión profesional — para entrenar tu cuerpo, dominar tu instrumento o guiar sesiones de respiración y enfoque, sin anuncios durante tu sesión.
@@ -38,8 +38,8 @@
 1. **Plantillas de sección vivas en cascada:** edita un bloque una vez y propaga los cambios automáticamente a todas las rutinas vinculadas.
 2. **7 herramientas integradas por intervalo:** Metrónomo Web Audio (con ajuste en vivo y guardado de BPM), Tablatura/Partitura `alphaTab` offline (Guitar Pro / MusicXML / AlphaTex), Breathing Pacer, Tempo Pacer, Periodic Cues, Reaction Cues y Rep Counter.
 3. **Integración de medios externos sin perder el reloj:** Mini-Timer PiP en navegador y WebView nativo en Android con controles en vivo para Songsterr, YouTube o PDFs.
-4. **Progresión real por rutina:** pantalla de victoria Peak-End con guardado de BPM en 1 clic y gráfica de evolución de BPM y repeticiones.
-5. **0 anuncios durante sesiones activas:** experiencia limpia e inmersiva durante el entrenamiento y la creación de rutinas.
+4. **Progresión real por rutina y flexibilidad de flujo:** pantalla de victoria Peak-End con guardado de BPM en 1 clic, gráfica de evolución de BPM/repeticiones, **avance confirmado con registro de tiempo extra (Overtime)** para no cortar el flow y **Cronómetro Libre por Actividad** integrado en las mismas rachas y estadísticas.
+5. **0 anuncios durante sesiones activas:** experiencia limpia e inmersiva durante el entrenamiento, el cronómetro libre y la creación de rutinas.
 
 ## Brand Values
 **1. Tu sesión es sagrada.**
@@ -80,4 +80,5 @@ Funciona offline-first y puedes exportar todo tu historial y rutinas en JSON/CSV
 | 2026-12-24 | Posicionamiento dual oficial (Fitness + Música/Guitarra + Movilidad/Enfoque) bajo la marca unificada JSCTrainer. | Decisión directa del propietario del producto. | Home, Library, Copy, Marketing | active |
 
 ## Changelog
+- v2 (2026-12-26) — Added Confirm-to-Advance with real overtime tracking and Free Activity Stopwatch as core differentiators lowering daily habit friction.
 - v1 (2026-12-24) — Initial product marketing context establishing unified JSCTrainer brand, dual Fitness + Music/Practice + Mobility/Focus positioning, verifiable brand values, and ad-supported retention strategy.
