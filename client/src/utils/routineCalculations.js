@@ -87,7 +87,7 @@ export function normalizeItems(routineOrItems) {
       itemType: 'interval',
       duration: Math.max(1, Number(item.duration) || 30),
       unit: item.unit === 'minutes' ? 'minutes' : 'seconds',
-      completionMode: item.completionMode === 'manual' ? 'manual' : 'timed',
+      completionMode: ['manual', 'confirm'].includes(item.completionMode) ? item.completionMode : 'timed',
       type: item.type || 'work',
       customColor: item.customColor || null,
       description: item.description || '',

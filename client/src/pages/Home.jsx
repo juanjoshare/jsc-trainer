@@ -166,6 +166,10 @@ export default function Home({ pwaInstallPrompt, onInstallPwa }) {
                 : t('Home.PlayToday')}
             </span>
           </Link>
+          <Link to="/stopwatch" className="btn btn-secondary btn-lg">
+            <ClockIcon size={18} />
+            <span>{t('Stopwatch.NavShort') || 'Stopwatch'}</span>
+          </Link>
           <Link to="/create?quick=1" className="btn btn-ghost btn-lg">
             <ZapIcon size={18} />
             <span>{t('QuickBuilder.ShortCta') || 'Quick 10s Builder'}</span>

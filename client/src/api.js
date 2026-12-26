@@ -869,6 +869,9 @@ export async function createSession(body) {
     completedBlocks: body.completedBlocks || 0,
     status: body.status === 'partial' ? 'partial' : 'completed',
     notes: body.notes || '',
+    ...(body.sessionType ? { sessionType: body.sessionType } : {}),
+    ...(body.overtimeTotalSec > 0 ? { overtimeTotalSec: Math.round(body.overtimeTotalSec) } : {}),
+    ...(Array.isArray(body.intervalLog) && body.intervalLog.length > 0 ? { intervalLog: body.intervalLog } : {}),
     ...(body.performance ? { performance: body.performance } : {})
   });
   rawAll.push(session);

@@ -619,6 +619,16 @@ export default function Tracking({ showToast }) {
                 <div className="session-info">
                   <div className="session-name" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                     <span>{s.routineName}</span>
+                    {s.sessionType === 'stopwatch' && (
+                      <span className="section-level-badge" style={{ color: '#38bdf8' }}>
+                        ⏱️ {t('Stopwatch.Badge') || 'Stopwatch'}
+                      </span>
+                    )}
+                    {s.overtimeTotalSec > 0 && (
+                      <span className="section-level-badge" style={{ color: '#10b981' }}>
+                        +{formatDuration(s.overtimeTotalSec)} {t('Playback.OvertimeShort') || 'extra'}
+                      </span>
+                    )}
                     {s.status === 'partial' && (
                       <span className="section-level-badge" style={{ color: '#f59e0b' }}>{t('Tracking.Partial') || 'Partial'}</span>
                     )}

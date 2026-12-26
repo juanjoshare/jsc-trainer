@@ -6,6 +6,7 @@ import CreateEditTemplate from './pages/CreateEditTemplate';
 import ManageRoutines from './pages/ManageRoutines';
 import PlayToday from './pages/PlayToday';
 import Playback from './pages/Playback';
+import Stopwatch from './pages/Stopwatch';
 import Config from './pages/Config';
 import Tracking from './pages/Tracking';
 import Help from './pages/Help';
@@ -22,6 +23,7 @@ import {
   BookIcon,
   ChartIcon,
   PlusIcon,
+  ClockIcon,
   SettingsIcon,
   HelpIcon,
   LogoutIcon,
@@ -282,6 +284,10 @@ export default function App() {
                     <PlusIcon size={16} />
                     <span>{t('Home.CreateRoutine')}</span>
                   </Link>
+                  <Link to="/stopwatch" className="nav-account-menu-item" role="menuitem">
+                    <ClockIcon size={16} />
+                    <span>{t('Stopwatch.NavShort') || 'Stopwatch'}</span>
+                  </Link>
                   <Link to="/config" className="nav-account-menu-item" role="menuitem">
                     <SettingsIcon size={16} />
                     <span>{t('Nav.Config')}</span>
@@ -358,6 +364,7 @@ export default function App() {
           <Route path="/shared/:code" element={<SharedRoutine showToast={showToast} />} />
           <Route path="/play-today" element={<PlayToday />} />
           <Route path="/playback/:id" element={<Playback />} />
+          <Route path="/stopwatch" element={<Stopwatch showToast={showToast} />} />
           <Route path="/tracking" element={<Tracking showToast={showToast} />} />
           <Route path="/config" element={<Config showToast={showToast} />} />
           <Route path="/help" element={<Help />} />

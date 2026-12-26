@@ -27,7 +27,8 @@ import {
   resumeTimerState,
   restartCurrentInterval,
   jumpToInterval,
-  advanceTimerState
+  advanceTimerState,
+  resolveIntervalMode
 } from '../utils/timerEngine';
 import { speakText, stopSpeaking } from '../utils/speechService';
 import {
@@ -514,10 +515,14 @@ export default function Playback() {
             }
           : null;
 
+      const overtimeTotalSec = Math.round((finalState.overtimeTotalMs || 0) / 1000);
+      const intervalLog = Array.isArray(finalState.intervalLog) ? finalState.intervalLog : [];
+
       const sessionPayload = {
         routineId: routine.id,
         routineName: routine.name,
         activity: routine.activity,
+        sessionType: 'routine',
         startedAt: startedAtIso || completedAt,
         completedAt,
         totalDurationSec: actualSec,
@@ -528,6 +533,8 @@ export default function Playback() {
         completedBlocks: uniqueBlocksCompleted,
         status,
         notes: combinedNotes,
+        ...(overtimeTotalSec > 0 ? { overtimeTotalSec } : {}),
+        ...(intervalLog.length > 0 ? { intervalLog } : {}),
         ...(persistedPerf ? { performance: persistedPerf } : {})
       };
 
@@ -574,7 +581,7 @@ export default function Playback() {
         const flat = flattenRoutineItems(r);
         setQueue(flat);
         const prepSec = Number(config?.prepTimeSec ?? 0);
-        const initial = createTimerState(flat, { prepSec });
+        const initial = createTimerState(flat, { prepSec, manualAdvance: Boolean(r.manualAdvance) });
         setTimerState(initial);
         timerStateRef.current = initial;
       })
@@ -625,6 +632,20 @@ export default function Playback() {
           } else {
             showFlash(resolved.color, `${resolved.label.toUpperCase()}`);
           }
+        } else if (ev.type === 'interval_target_reached') {
+          const iv = ev.interval;
+          const resolved = resolveType(iv?.type, iv?.customColor);
+          const soundKey = iv?.sound || resolved.sound || 'bell';
+          playIntervalChange(soundKey, effectiveSoundVol);
+          vibrateSafe([120, 60, 120]);
+          if (effectiveVoiceVol > 0) {
+            const msg =
+              config?.language === 'es'
+                ? 'Tiempo cumplido. Pulsa siguiente cuando estés listo.'
+                : 'Target time reached. Tap next when ready.';
+            speakText(msg, { language: config?.language || 'en', volume: effectiveVoiceVol });
+          }
+          showFlash('#10b981', `🔔 ${t('Playback.TargetReachedFlash') || 'TIME UP · +OVERTIME'}`);
         } else if (ev.type === 'complete') {
           playComplete(effectiveSoundVol);
           vibrateSafe([150, 80, 150, 80, 250]);
@@ -940,7 +961,7 @@ export default function Playback() {
     setShowEndConfirm(false);
     setIsLocked(false);
     const prepSec = Number(config?.prepTimeSec ?? 0);
-    const fresh = createTimerState(queue, { prepSec });
+    const fresh = createTimerState(queue, { prepSec, manualAdvance: Boolean(routine?.manualAdvance) });
     timerStateRef.current = fresh;
     setTimerState(fresh);
   };
@@ -1089,7 +1110,20 @@ export default function Playback() {
   const isPrep = timerState.status === TIMER_STATUS.PREP;
   const current = queue[timerState.currentIdx] || null;
   const nextIv = queue[timerState.currentIdx + 1] || null;
-  const isManualInterval = !isPrep && current?.completionMode === 'manual';
+  const activeMode = !isPrep && current ? resolveIntervalMode(current, timerState.manualAdvance) : 'timed';
+  const isManualInterval = activeMode === 'manual';
+  const isConfirmInterval = activeMode === 'confirm';
+  const isOvertime = !isPrep && Boolean(timerState.isOvertime);
+  const overtimeSec = Math.floor((timerState.overtimeMs || 0) / 1000);
+  const realCurrentIntervalElapsedSec = Math.floor((timerState.currentIntervalElapsedMs || 0) / 1000);
+
+  const toggleLiveManualAdvance = () => {
+    setTimerState((prev) => {
+      const updated = { ...prev, manualAdvance: !prev.manualAdvance };
+      timerStateRef.current = updated;
+      return updated;
+    });
+  };
   const activeMetronome = !isPrep && current ? getActiveMetronomeTool(current) : null;
   const activeTempoTool = !isPrep && current ? getToolByType(current, TOOL_TYPES.TEMPO_PACER) : null;
   const activeBreathingTool = !isPrep && current ? getToolByType(current, TOOL_TYPES.BREATHING_PACER) : null;
@@ -1324,8 +1358,9 @@ export default function Playback() {
       } else if (e.key === 'ArrowRight') {
         e.preventDefault();
         if (timerStateRef.current.status !== TIMER_STATUS.IDLE) {
-          const curItem = timerStateRef.current.queue?.[timerStateRef.current.currentIdx];
-          if (curItem?.completionMode === 'manual') {
+          const curSt = timerStateRef.current;
+          const curItem = curSt.queue?.[curSt.currentIdx];
+          if (curItem?.completionMode === 'manual' || curSt.isOvertime) {
             handleCompleteManualInterval();
           } else {
             handleSkipInterval();
@@ -1374,6 +1409,8 @@ export default function Playback() {
     ? Math.ceil(timerState.prepRemainingMs / 1000)
     : isManualInterval
     ? manualElapsedSec
+    : isOvertime
+    ? overtimeSec
     : Math.ceil(timerState.intervalRemainingMs / 1000);
 
   const currentResolved = current ? resolveType(current.type, current.customColor) : { label: '—', color: 'var(--text-2)', icon: '' };
@@ -1577,7 +1614,14 @@ export default function Playback() {
           <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)', gap: 10, margin: '16px 0' }}>
             <div className="stat-card" style={{ padding: 12 }}>
               <div className="stat-value" style={{ fontSize: '1.4rem' }}>{formatTimeMMSS(realElapsedSec)}</div>
-              <div className="stat-label">{t('Playback.Elapsed')}</div>
+              <div className="stat-label">
+                {t('Playback.Elapsed')}
+                {Math.round((timerState.overtimeTotalMs || 0) / 1000) > 0 && (
+                  <span style={{ display: 'block', color: '#10b981', fontWeight: 700, fontSize: '.72rem', marginTop: 2 }}>
+                    +{formatDuration(Math.round((timerState.overtimeTotalMs || 0) / 1000))} {t('Playback.OvertimeShort') || 'extra'}
+                  </span>
+                )}
+              </div>
             </div>
             <div className="stat-card" style={{ padding: 12 }}>
               <div className="stat-value" style={{ fontSize: '1.4rem' }}>{queue.length - timerState.skippedCount}/{queue.length}</div>
@@ -1893,6 +1937,18 @@ export default function Playback() {
         </div>
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            className={`btn playback-touch-btn ${timerState.manualAdvance ? 'btn-primary' : 'btn-ghost'}`}
+            onClick={toggleLiveManualAdvance}
+            disabled={isLocked}
+            aria-pressed={Boolean(timerState.manualAdvance)}
+            title={t('Playback.LiveConfirmToggleHint') || 'Wait for confirmation before advancing intervals (tracks overtime)'}
+            style={{ fontSize: '.8rem', padding: '6px 10px' }}
+          >
+            <span>🔔</span>
+            <span>{timerState.manualAdvance ? (t('Playback.ConfirmOnShort') || 'Confirm') : (t('Playback.AutoShort') || 'Auto')}</span>
+          </button>
           {sidePanelActive ? (
             <span
               className="section-level-badge"
@@ -2070,11 +2126,11 @@ export default function Playback() {
           <div
             className="playback-timer dynamic"
             style={{
-              '--interval-color': isPrep ? '#fbbf24' : currentResolved.color,
+              '--interval-color': isPrep ? '#fbbf24' : isOvertime ? '#10b981' : currentResolved.color,
               fontSize: timerFontSize
             }}
           >
-            {formatTimeMMSS(remainingSec)}
+            {isOvertime ? `+${formatTimeMMSS(remainingSec)}` : formatTimeMMSS(remainingSec)}
           </div>
           <div className="playback-timer-label">
             {isPrep
@@ -2083,22 +2139,37 @@ export default function Playback() {
               ? t('Playback.Pause')
               : timerState.status === TIMER_STATUS.IDLE
               ? t('Playback.Ready')
+              : isOvertime
+              ? `🔔 ${t('Playback.OvertimeRunning', { total: formatTimeMMSS(realCurrentIntervalElapsedSec) }) || `Time up · Real interval time: ${formatTimeMMSS(realCurrentIntervalElapsedSec)}`}`
               : isManualInterval
               ? `✋ ${t('Playback.ManualElapsed') || 'Elapsed · Manual Finish'}`
+              : isConfirmInterval
+              ? `🔔 ${t('Playback.RemainingConfirm') || 'Remaining · Waits for Next'}`
               : t('Playback.Remaining') || 'Remaining'}
           </div>
 
-          {!isPrep && isManualInterval && timerState.status === TIMER_STATUS.RUNNING && (
+          {!isPrep && (isManualInterval || isOvertime) && (timerState.status === TIMER_STATUS.RUNNING || timerState.status === TIMER_STATUS.PAUSED) && (
             <div style={{ marginTop: 14, display: 'flex', justifyContent: 'center' }}>
               <button
                 type="button"
                 className="btn btn-glow btn-lg"
                 disabled={isLocked}
                 onClick={handleCompleteManualInterval}
-                style={{ minHeight: 50, padding: '12px 26px', fontSize: '1rem' }}
+                style={{
+                  minHeight: 52,
+                  padding: '12px 28px',
+                  fontSize: '1.02rem',
+                  ...(isOvertime ? { background: 'linear-gradient(135deg, #10b981, #059669)', boxShadow: '0 0 24px rgba(16,185,129,0.4)' } : {})
+                }}
               >
-                <CheckIcon size={18} />
-                <span>{t('Playback.CompleteManualBtn') || 'Complete Interval & Continue'}</span>
+                <CheckIcon size={19} />
+                <span>
+                  {timerState.currentIdx + 1 >= queue.length
+                    ? (t('Playback.FinishRoutineBtn') || 'Finish Routine')
+                    : isOvertime
+                    ? (t('Playback.AdvanceNextBtn') || 'Advance to Next Interval')
+                    : (t('Playback.CompleteManualBtn') || 'Complete Interval & Continue')}
+                </span>
               </button>
             </div>
           )}

@@ -37,7 +37,9 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
 
   const [duration, setDuration] = useState(interval?.duration || 30);
   const [unit, setUnit] = useState(interval?.unit || 'seconds');
-  const [completionMode, setCompletionMode] = useState(interval?.completionMode === 'manual' ? 'manual' : 'timed');
+  const [completionMode, setCompletionMode] = useState(
+    ['manual', 'confirm'].includes(interval?.completionMode) ? interval.completionMode : 'timed'
+  );
   const [type, setType] = useState(interval?.type || defaultType);
   const [customColor, setCustomColor] = useState(interval?.customColor || '');
   const [description, setDescription] = useState(interval?.description || '');
@@ -200,31 +202,46 @@ export default function IntervalFormModal({ interval, onSave, onClose }) {
 
         {activeTab === 'basic' && (
           <>
-        {/* Completion Mode Toggle: Timed vs Manual Finish */}
+        {/* Completion Mode Toggle: Timed Auto vs Confirm (+Overtime) vs Manual Free */}
         <div className="form-group" style={{ marginBottom: 12 }}>
           <span className="form-label" style={{ display: 'block', marginBottom: 6 }}>
             {t('IntervalModal.CompletionMode') || 'Completion mode'}
           </span>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
             <button
               type="button"
               aria-pressed={completionMode === 'timed'}
               className={`focus-pill-btn${completionMode === 'timed' ? ' active' : ''}`}
-              style={{ justifyContent: 'center', minHeight: 38 }}
+              style={{ justifyContent: 'center', minHeight: 38, padding: '6px 8px' }}
               onClick={() => setCompletionMode('timed')}
             >
-              ⏱️ {t('IntervalModal.ModeTimed') || 'Fixed timer'}
+              ⏱️ {t('IntervalModal.ModeTimedShort') || 'Auto'}
+            </button>
+            <button
+              type="button"
+              aria-pressed={completionMode === 'confirm'}
+              className={`focus-pill-btn${completionMode === 'confirm' ? ' active' : ''}`}
+              style={{ justifyContent: 'center', minHeight: 38, padding: '6px 8px' }}
+              onClick={() => setCompletionMode('confirm')}
+            >
+              🔔 {t('IntervalModal.ModeConfirmShort') || 'Confirm (+extra)'}
             </button>
             <button
               type="button"
               aria-pressed={completionMode === 'manual'}
               className={`focus-pill-btn${completionMode === 'manual' ? ' active' : ''}`}
-              style={{ justifyContent: 'center', minHeight: 38 }}
+              style={{ justifyContent: 'center', minHeight: 38, padding: '6px 8px' }}
               onClick={() => setCompletionMode('manual')}
             >
-              ✋ {t('IntervalModal.ModeManual') || 'Manual finish (Until Done)'}
+              ✋ {t('IntervalModal.ModeManualShort') || 'Free'}
             </button>
           </div>
+          {completionMode === 'confirm' && (
+            <div style={{ fontSize: '.76rem', color: 'var(--text-3)', marginTop: 6 }}>
+              {t('IntervalModal.ModeConfirmHint') ||
+                'Counts down to 00:00, alerts you, and keeps tracking real overtime until you tap Next.'}
+            </div>
+          )}
           {completionMode === 'manual' && (
             <div style={{ fontSize: '.76rem', color: 'var(--text-3)', marginTop: 6 }}>
               {t('IntervalModal.ModeManualHint') ||

@@ -84,7 +84,11 @@ function NestedSortableInterval({
             {typeDef.icon ? `${typeDef.icon} ` : ''}{typeDef.label}
           </span>
           <span className="interval-name">
-            {iv.completionMode === 'manual' ? `✋ ${t('IntervalModal.ManualShort') || 'Manual'}` : durLabel}
+            {iv.completionMode === 'manual'
+              ? `✋ ${t('IntervalModal.ManualShort') || 'Manual'}`
+              : iv.completionMode === 'confirm'
+              ? `${durLabel} · 🔔`
+              : durLabel}
           </span>
           {iv.repeatTarget && (
             <span className="interval-image-badge" style={{ color: 'var(--primary-text)' }}>

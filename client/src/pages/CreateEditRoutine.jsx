@@ -99,6 +99,7 @@ export default function CreateEditRoutine({ showToast }) {
   const [difficulty, setDifficulty] = useState('intermediate');
   const [tagsText, setTagsText] = useState('');
   const [isFavorite, setIsFavorite] = useState(false);
+  const [manualAdvance, setManualAdvance] = useState(false);
   const [visibility, setVisibility] = useState('private');
   const [coverImage, setCoverImage] = useState(null);
   const [timestamps, setTimestamps] = useState({ createdAt: null, updatedAt: null });
@@ -189,6 +190,7 @@ export default function CreateEditRoutine({ showToast }) {
         setDifficulty(r.difficulty || 'intermediate');
         setTagsText(Array.isArray(r.tags) ? r.tags.join(', ') : '');
         setIsFavorite(Boolean(r.isFavorite));
+        setManualAdvance(Boolean(r.manualAdvance));
         setVisibility(r.visibility === 'shared' ? 'shared' : 'private');
         setCoverImage(r.coverImage || null);
         setTimestamps({ createdAt: r.createdAt || null, updatedAt: r.updatedAt || null });
@@ -842,6 +844,7 @@ export default function CreateEditRoutine({ showToast }) {
       difficulty,
       tags,
       isFavorite,
+      manualAdvance,
       visibility,
       coverImage,
       items: targetItems,
@@ -1032,6 +1035,42 @@ export default function CreateEditRoutine({ showToast }) {
           </select>
         </div>
       </div>
+
+      {/* Routine-level Interval Advance Mode Toggle (Strict Auto vs Confirm with Overtime) */}
+      <label
+        htmlFor="routine-manual-advance"
+        className="card"
+        style={{
+          display: 'flex',
+          alignItems: 'flex-start',
+          gap: 12,
+          padding: '12px 16px',
+          marginBottom: 16,
+          cursor: 'pointer',
+          borderColor: manualAdvance ? 'var(--primary)' : 'var(--border)',
+          background: manualAdvance ? 'var(--primary-dim)' : 'var(--surface)'
+        }}
+      >
+        <input
+          id="routine-manual-advance"
+          type="checkbox"
+          checked={manualAdvance}
+          onChange={(e) => {
+            setManualAdvance(e.target.checked);
+            setIsDirty(true);
+          }}
+          style={{ marginTop: 3, width: 18, height: 18, accentColor: 'var(--primary)', flexShrink: 0 }}
+        />
+        <div>
+          <div style={{ fontWeight: 700, fontSize: '.9rem', color: 'var(--text)' }}>
+            🔔 {t('CreateEdit.ManualAdvanceTitle') || 'Confirm before advancing intervals (track overtime)'}
+          </div>
+          <div style={{ fontSize: '.8rem', color: 'var(--text-2)', marginTop: 2, lineHeight: 1.4 }}>
+            {t('CreateEdit.ManualAdvanceDesc') ||
+              'When an interval ends, an alert plays and the timer keeps tracking real overtime until you tap Next.'}
+          </div>
+        </div>
+      </label>
 
       {/* Progressive Disclosure: Optional Routine Metadata */}
       <div className="disclosure-box">
