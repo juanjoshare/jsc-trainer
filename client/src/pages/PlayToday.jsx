@@ -135,11 +135,12 @@ export default function PlayToday() {
           <h1 className="page-title">{t('PlayToday.Title')}</h1>
           <p className="page-subtitle" style={{ textTransform: 'capitalize' }}>{todayLabel}</p>
         </div>
-        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }} role="tablist" aria-label="Schedule view">
-          <Link to="/stopwatch" className="btn btn-secondary btn-sm" style={{ marginRight: 4 }}>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+          <Link to="/stopwatch" className="btn btn-ghost btn-sm">
             <ClockIcon size={14} />
             <span>{t('Stopwatch.NavShort') || 'Stopwatch'}</span>
           </Link>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }} role="tablist" aria-label="Schedule view">
           {[
             { id: 'today', label: t('PlayToday.ViewToday') || 'Today' },
             { id: 'week', label: t('PlayToday.ViewWeek') || 'Weekly' },
@@ -156,6 +157,7 @@ export default function PlayToday() {
               {tab.label}
             </button>
           ))}
+          </div>
         </div>
       </div>
 

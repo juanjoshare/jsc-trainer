@@ -71,6 +71,9 @@ export function normalizeIntervalTypes(rawTypes) {
 export const ConfigContext = createContext();
 
 const THEME_META_COLORS = {
+  studio: '#0c0d10',
+  spatial: '#07090e',
+  swiss: '#f5f4ef',
   obsidian: '#0a0a0f',
   cyber: '#050814',
   emerald: '#04120e',
@@ -87,7 +90,7 @@ export function ConfigProvider({ children }) {
       .then((data) => {
         const normalized = {
           language: data?.language || detectDefaultLanguage(),
-          theme: data?.theme || 'obsidian',
+          theme: data?.theme || 'studio',
           timerSize: data?.timerSize || 'large',
           countdownSec: data?.countdownSec ?? 3,
           soundEnabled: data?.soundEnabled ?? true,
@@ -122,7 +125,7 @@ export function ConfigProvider({ children }) {
         console.error('Failed to load config', err);
         const fallback = {
           language: detectDefaultLanguage(),
-          theme: 'obsidian',
+          theme: 'studio',
           timerSize: 'large',
           countdownSec: 3,
           soundEnabled: true,
@@ -143,7 +146,7 @@ export function ConfigProvider({ children }) {
           activities: DEFAULT_ACTIVITIES.map((a) => ({ ...a }))
         };
         setConfig(fallback);
-        document.documentElement.setAttribute('data-theme', 'obsidian');
+        document.documentElement.setAttribute('data-theme', 'studio');
         setLoading(false);
       });
   }, []);
@@ -153,7 +156,7 @@ export function ConfigProvider({ children }) {
       document.documentElement.setAttribute('data-theme', config.theme);
       const metaTheme = document.querySelector('meta[name="theme-color"]');
       if (metaTheme) {
-        metaTheme.setAttribute('content', THEME_META_COLORS[config.theme] || '#0a0a0f');
+        metaTheme.setAttribute('content', THEME_META_COLORS[config.theme] || '#0c0d10');
       }
     }
     if (config?.language) {

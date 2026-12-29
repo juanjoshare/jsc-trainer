@@ -16,9 +16,10 @@ import {
   updateDirectInboxStatus
 } from '../services/friendsApi';
 import { sortLeaderboardRows, buildFriendInviteLinks } from '../utils/socialFriends';
-import { formatDuration } from '../utils/routineCalculations';
+import { formatDuration, flattenRoutineItems } from '../utils/routineCalculations';
 import { resolveUniqueRoutineName } from '../utils/routineTransfer';
 import AdBanner from '../components/AdBanner';
+import Modal from '../components/Modal';
 import {
   PlayIcon,
   CopyIcon,
@@ -28,7 +29,15 @@ import {
   FlameIcon,
   TrophyIcon,
   RefreshIcon,
-  ExternalLinkIcon
+  ExternalLinkIcon,
+  UsersIcon,
+  InboxIcon,
+  SearchIcon,
+  MailIcon,
+  BellIcon,
+  EyeIcon,
+  ArrowLeftIcon,
+  MessageCircleIcon
 } from '../components/Icons';
 
 export default function Social({ showToast }) {
@@ -59,6 +68,9 @@ export default function Social({ showToast }) {
   const [sendingInvite, setSendingInvite] = useState(false);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [importingId, setImportingId] = useState(null);
+  const [confirmRemoveFriend, setConfirmRemoveFriend] = useState(null);
+  const [previewInboxItem, setPreviewInboxItem] = useState(null);
+  const dismissTimersRef = React.useRef(new Map());
 
   const loadAll = useCallback(async () => {
     setLoading(true);
@@ -248,6 +260,7 @@ export default function Social({ showToast }) {
   const handleRemoveFriend = async (friendshipId) => {
     try {
       await removeFriend(friendshipId);
+      setConfirmRemoveFriend(null);
       if (showToast) showToast(t('Social.FriendRemoved') || 'Removed from friends.', 'info');
       loadAll();
     } catch (err) {
@@ -277,12 +290,34 @@ export default function Social({ showToast }) {
     }
   };
 
-  const handleDismissInbox = async (shareId) => {
-    try {
-      await updateDirectInboxStatus(shareId, 'dismissed');
-      setInbox((prev) => prev.filter((i) => i.id !== shareId));
-    } catch (err) {
-      if (showToast) showToast(err.message, 'error');
+  const handleDismissInbox = (item) => {
+    const shareId = item.id;
+    setInbox((prev) => prev.filter((i) => i.id !== shareId));
+
+    const timer = setTimeout(async () => {
+      dismissTimersRef.current.delete(shareId);
+      try {
+        await updateDirectInboxStatus(shareId, 'dismissed');
+      } catch (err) {
+        if (showToast) showToast(err.message, 'error');
+        loadAll();
+      }
+    }, 5000);
+    dismissTimersRef.current.set(shareId, timer);
+
+    if (showToast) {
+      showToast(t('Social.InboxDismissedUndo') || 'Received routine dismissed.', 'info', {
+        duration: 5000,
+        actionLabel: t('Common.Undo') || 'Undo',
+        onAction: () => {
+          const activeTimer = dismissTimersRef.current.get(shareId);
+          if (activeTimer) {
+            clearTimeout(activeTimer);
+            dismissTimersRef.current.delete(shareId);
+          }
+          setInbox((prev) => (prev.some((i) => i.id === shareId) ? prev : [item, ...prev]));
+        }
+      });
     }
   };
 
@@ -290,9 +325,21 @@ export default function Social({ showToast }) {
 
   return (
     <div className="page-container">
+      <nav className="breadcrumb-bar" aria-label="Breadcrumb">
+        <Link to="/">
+          <ArrowLeftIcon size={14} />
+          <span>{t('Nav.Home')}</span>
+        </Link>
+        <span aria-hidden="true">/</span>
+        <span>{t('Social.Title') || 'Social & Friends'}</span>
+      </nav>
+
       <div className="page-header">
         <div>
-          <h1 className="page-title">👥 {t('Social.Title') || 'Social & Friends'}</h1>
+          <h1 className="page-title" style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+            <UsersIcon size={26} style={{ color: 'var(--primary-text)' }} />
+            <span>{t('Social.Title') || 'Social & Friends'}</span>
+          </h1>
           <p className="page-subtitle">
             {t('Social.Subtitle') || 'Follow friends, cheer their workouts, climb weekly rankings, and share routines directly.'}
           </p>
@@ -322,7 +369,8 @@ export default function Social({ showToast }) {
           className={`discipline-tab-btn${activeTab === 'feed' ? ' active' : ''}`}
           onClick={() => setActiveTab('feed')}
         >
-          <span>🔥 {t('Social.TabFeed') || 'Feed'}</span>
+          <FlameIcon size={15} />
+          <span>{t('Social.TabFeed') || 'Feed'}</span>
         </button>
         <button
           type="button"
@@ -331,7 +379,8 @@ export default function Social({ showToast }) {
           className={`discipline-tab-btn${activeTab === 'rankings' ? ' active' : ''}`}
           onClick={() => setActiveTab('rankings')}
         >
-          <span>🏆 {t('Social.TabRankings') || 'Rankings'}</span>
+          <TrophyIcon size={15} />
+          <span>{t('Social.TabRankings') || 'Rankings'}</span>
         </button>
         <button
           type="button"
@@ -340,7 +389,8 @@ export default function Social({ showToast }) {
           className={`discipline-tab-btn${activeTab === 'friends' ? ' active' : ''}`}
           onClick={() => setActiveTab('friends')}
         >
-          <span>👥 {t('Social.TabFriends') || 'Friends'}</span>
+          <UsersIcon size={15} />
+          <span>{t('Social.TabFriends') || 'Friends'}</span>
           {incomingCount > 0 && <span className="social-alert-badge">{incomingCount}</span>}
         </button>
         <button
@@ -350,7 +400,8 @@ export default function Social({ showToast }) {
           className={`discipline-tab-btn${activeTab === 'inbox' ? ' active' : ''}`}
           onClick={() => setActiveTab('inbox')}
         >
-          <span>📩 {t('Social.TabInbox') || 'Received'}</span>
+          <InboxIcon size={15} />
+          <span>{t('Social.TabInbox') || 'Received'}</span>
           {unreadInboxCount > 0 && <span className="social-alert-badge">{unreadInboxCount}</span>}
         </button>
       </div>
@@ -518,6 +569,42 @@ export default function Social({ showToast }) {
                   </div>
                 ))}
               </div>
+
+              {rankedRows.length <= 1 && (
+                <div
+                  style={{
+                    marginTop: 16,
+                    padding: '14px 16px',
+                    borderRadius: 'var(--radius)',
+                    border: '1px dashed var(--border-hover)',
+                    background: 'var(--surface-2)',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  <span style={{ fontSize: '.86rem', color: 'var(--text-2)' }}>
+                    {t('Social.SoloRankCta') || 'Invite 1 friend to start your weekly leaderboard competition.'}
+                  </span>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <a
+                      href={inviteLinks.whatsappUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-primary btn-sm"
+                    >
+                      <MessageCircleIcon size={14} />
+                      <span>{t('Social.InviteWhatsApp') || 'Invite via WhatsApp'}</span>
+                    </a>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActiveTab('friends')}>
+                      <UsersIcon size={14} />
+                      <span>{t('Social.InviteFriendsCta') || 'Invite Friends'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -541,7 +628,8 @@ export default function Social({ showToast }) {
                     className="btn btn-primary btn-sm"
                     style={{ background: '#25D366', borderColor: '#25D366', color: '#052e16', fontWeight: 700 }}
                   >
-                    <span>💬 {t('Social.InviteWhatsApp') || 'Invite via WhatsApp'}</span>
+                    <MessageCircleIcon size={14} />
+                    <span>{t('Social.InviteWhatsApp') || 'Invite via WhatsApp'}</span>
                     <ExternalLinkIcon size={13} />
                   </a>
                   <button type="button" className="btn btn-ghost btn-sm" onClick={handleCopyInvite}>
@@ -560,15 +648,17 @@ export default function Social({ showToast }) {
                     onChange={(e) => setInviteEmail(e.target.value)}
                   />
                   <button type="submit" className="btn btn-secondary btn-sm" disabled={sendingInvite}>
-                    <span>✉️ {sendingInvite ? '...' : (t('Social.InviteEmailBtn') || 'Invite by Email')}</span>
+                    <MailIcon size={14} />
+                    <span>{sendingInvite ? '...' : (t('Social.InviteEmailBtn') || 'Invite by Email')}</span>
                   </button>
                 </form>
               </div>
 
               {/* Search by @handle */}
               <div className="card">
-                <h2 style={{ fontSize: '1.02rem', marginBottom: 10 }}>
-                  🔍 {t('Social.SearchTitle') || 'Find friends by @handle'}
+                <h2 style={{ fontSize: '1.02rem', marginBottom: 10, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <SearchIcon size={16} style={{ color: 'var(--primary-text)' }} />
+                  <span>{t('Social.SearchTitle') || 'Find friends by @handle'}</span>
                 </h2>
                 <input
                   type="text"
@@ -577,7 +667,16 @@ export default function Social({ showToast }) {
                   placeholder={t('Social.SearchPlaceholder') || 'Type @handle or name (min 2 chars)...'}
                   onChange={(e) => setUserSearch(e.target.value)}
                 />
-                {searching && <p style={{ fontSize: '.82rem', color: 'var(--text-3)', marginTop: 8 }}>...</p>}
+                {searching && (
+                  <p style={{ fontSize: '.82rem', color: 'var(--text-3)', marginTop: 8 }}>
+                    {t('Social.SearchingUsers') || 'Searching users…'}
+                  </p>
+                )}
+                {!searching && userSearch.trim().length >= 2 && searchResults.length === 0 && (
+                  <p style={{ fontSize: '.82rem', color: 'var(--text-3)', marginTop: 8 }}>
+                    {t('Social.NoUsersFound') || 'No users found with that @handle or name.'}
+                  </p>
+                )}
                 {searchResults.length > 0 && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8, marginTop: 12 }}>
                     {searchResults.map((u) => (
@@ -615,8 +714,9 @@ export default function Social({ showToast }) {
               {/* Incoming Requests */}
               {friendsData.incoming.length > 0 && (
                 <div className="card">
-                  <h2 style={{ fontSize: '1.02rem', marginBottom: 10 }}>
-                    🔔 {t('Social.IncomingRequests') || 'Friend Requests'} ({friendsData.incoming.length})
+                  <h2 style={{ fontSize: '1.02rem', marginBottom: 10, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    <BellIcon size={16} style={{ color: 'var(--primary-text)' }} />
+                    <span>{t('Social.IncomingRequests') || 'Friend Requests'} ({friendsData.incoming.length})</span>
                   </h2>
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     {friendsData.incoming.map((req) => (
@@ -641,8 +741,9 @@ export default function Social({ showToast }) {
 
               {/* Accepted Friends List */}
               <div className="card">
-                <h2 style={{ fontSize: '1.02rem', marginBottom: 10 }}>
-                  👥 {t('Social.MyFriends') || 'My Friends'} ({friendsData.friends.length})
+                <h2 style={{ fontSize: '1.02rem', marginBottom: 10, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  <UsersIcon size={16} style={{ color: 'var(--primary-text)' }} />
+                  <span>{t('Social.MyFriends') || 'My Friends'} ({friendsData.friends.length})</span>
                 </h2>
                 {friendsData.friends.length === 0 ? (
                   <p style={{ fontSize: '.85rem', color: 'var(--text-3)', margin: 0 }}>
@@ -669,9 +770,9 @@ export default function Social({ showToast }) {
                           <button
                             type="button"
                             className="icon-btn danger"
-                            onClick={() => handleRemoveFriend(fr.friendshipId)}
+                            onClick={() => setConfirmRemoveFriend(fr)}
                             title={t('Social.RemoveFriend') || 'Remove friend'}
-                            aria-label={t('Social.RemoveFriend') || 'Remove friend'}
+                            aria-label={`${t('Social.RemoveFriend') || 'Remove friend'} @${fr.handle}`}
                           >
                             <TrashIcon size={14} />
                           </button>
@@ -743,7 +844,17 @@ export default function Social({ showToast }) {
                       <button
                         type="button"
                         className="btn btn-ghost btn-sm"
-                        onClick={() => handleDismissInbox(item.id)}
+                        onClick={() => setPreviewInboxItem(item)}
+                      >
+                        <EyeIcon size={14} />
+                        <span>{t('Social.PreviewBtn') || 'Preview'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-ghost btn-sm"
+                        aria-label={t('Social.DismissInboxLabel') || 'Dismiss received routine'}
+                        title={t('Social.DismissInboxLabel') || 'Dismiss received routine'}
+                        onClick={() => handleDismissInbox(item)}
                       >
                         <TrashIcon size={14} />
                       </button>
@@ -754,6 +865,83 @@ export default function Social({ showToast }) {
             </div>
           )}
         </>
+      )}
+
+      {confirmRemoveFriend && (
+        <Modal
+          title={t('Social.RemoveConfirmTitle') || 'Remove friend?'}
+          size="sm"
+          onClose={() => setConfirmRemoveFriend(null)}
+          closeLabel={t('Common.Close') || 'Close'}
+          footer={
+            <>
+              <button type="button" className="btn btn-ghost" onClick={() => setConfirmRemoveFriend(null)}>
+                {t('CreateEdit.Cancel')}
+              </button>
+              <button
+                type="button"
+                className="btn btn-danger"
+                onClick={() => handleRemoveFriend(confirmRemoveFriend.friendshipId)}
+              >
+                {t('Social.RemoveFriend') || 'Remove friend'}
+              </button>
+            </>
+          }
+        >
+          <div className="modal-body">
+            <p style={{ margin: 0, color: 'var(--text-2)', fontSize: '.9rem' }}>
+              {t('Social.RemoveConfirmBody', { name: confirmRemoveFriend.displayName || `@${confirmRemoveFriend.handle}` }) ||
+                `Remove ${confirmRemoveFriend.displayName || `@${confirmRemoveFriend.handle}`} from your friends list? You will no longer see each other’s feed or weekly ranking.`}
+            </p>
+          </div>
+        </Modal>
+      )}
+
+      {previewInboxItem && (
+        <Modal
+          title={previewInboxItem.title}
+          subtitle={`${t('Social.From') || 'From'} @${previewInboxItem.fromHandle} · ${formatDuration(previewInboxItem.durationSec)}`}
+          size="md"
+          onClose={() => setPreviewInboxItem(null)}
+          closeLabel={t('Common.Close') || 'Close'}
+          footer={
+            <>
+              <button type="button" className="btn btn-ghost" onClick={() => setPreviewInboxItem(null)}>
+                {t('Common.Close') || 'Close'}
+              </button>
+              <button
+                type="button"
+                className="btn btn-glow"
+                onClick={() => {
+                  const id = previewInboxItem.id;
+                  setPreviewInboxItem(null);
+                  navigate(`/playback/dm:${id}`);
+                }}
+              >
+                <PlayIcon size={15} />
+                <span>{t('PlayToday.Start')}</span>
+              </button>
+            </>
+          }
+        >
+          <div className="modal-body" style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: '55dvh', overflowY: 'auto' }}>
+            {previewInboxItem.message && (
+              <p style={{ fontSize: '.86rem', color: 'var(--text-2)', margin: '0 0 8px', fontStyle: 'italic' }}>
+                “{previewInboxItem.message}”
+              </p>
+            )}
+            {flattenRoutineItems(previewInboxItem.snapshot || {}).map((iv, idx) => (
+              <div key={(iv.id || idx) + '_' + idx} className="routine-row" style={{ padding: '8px 12px' }}>
+                <span style={{ fontSize: '.86rem', fontWeight: 600 }}>
+                  {idx + 1}. {iv.description || iv.type}
+                </span>
+                <span className="timer-digits" style={{ fontSize: '.84rem', color: 'var(--primary-text)', fontWeight: 700 }}>
+                  {iv.unit === 'minutes' ? `${iv.duration}m` : `${iv.duration}s`}
+                </span>
+              </div>
+            ))}
+          </div>
+        </Modal>
       )}
 
       <AdBanner placement="library" />

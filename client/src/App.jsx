@@ -31,7 +31,8 @@ import {
   LogoutIcon,
   ShieldIcon,
   RefreshIcon,
-  ChevronDownIcon
+  ChevronDownIcon,
+  UsersIcon
 } from './components/Icons';
 import { useConfig } from './contexts/ConfigContext';
 import { useAuth } from './contexts/AuthContext';
@@ -202,8 +203,8 @@ export default function App() {
 
   const mobileNavItems = [
     { path: '/', label: t('Nav.Home'), Icon: HomeIcon },
-    { path: '/manage', label: t('Nav.Routines'), Icon: ListIcon },
     { path: '/play-today', label: t('Nav.Play'), Icon: PlayIcon, isPlay: true },
+    { path: '/manage', label: t('Nav.Routines'), Icon: ListIcon },
     { path: '/library', label: t('Nav.Library') || 'Library', Icon: BookIcon },
     { path: '/tracking', label: t('Nav.Tracking'), Icon: ChartIcon }
   ];
@@ -220,21 +221,6 @@ export default function App() {
           <Link to="/" className="nav-brand" title={t('Hint.GoHome')}>
             <span className="brand-icon"><ZapIcon size={20} /></span>
             <span className="brand-name">{t('Nav.Brand')}</span>
-            <span
-              className="version-pill"
-              style={{
-                fontSize: '0.68rem',
-                padding: '2px 7px',
-                borderRadius: '10px',
-                background: 'var(--primary-dim)',
-                color: 'var(--primary-text)',
-                fontWeight: 700,
-                marginLeft: 4,
-                whiteSpace: 'nowrap'
-              }}
-            >
-              v2.0
-            </span>
           </Link>
 
           <div className="nav-links">
@@ -303,7 +289,7 @@ export default function App() {
                   </div>
                   <Link to="/social" className="nav-account-menu-item" role="menuitem" style={{ justifyContent: 'space-between' }}>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
-                      <span aria-hidden="true">👥</span>
+                      <UsersIcon size={16} />
                       <span>{t('Social.Title') || 'Social & Friends'}</span>
                     </span>
                     {socialAlertCount > 0 && <span className="social-alert-badge">{socialAlertCount}</span>}

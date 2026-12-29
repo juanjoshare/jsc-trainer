@@ -10,7 +10,6 @@ import AdBanner from '../components/AdBanner';
 import {
   PlayIcon,
   PlusIcon,
-  BookIcon,
   SettingsIcon,
   FlameIcon,
   CalendarIcon,
@@ -19,7 +18,8 @@ import {
   StarIcon,
   EditIcon,
   ZapIcon,
-  DownloadIcon
+  DownloadIcon,
+  UsersIcon
 } from '../components/Icons';
 
 function formatHoursMin(sec) {
@@ -119,10 +119,7 @@ export default function Home({ pwaInstallPrompt, onInstallPwa, socialAlertCount 
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
           <div>
-            <div style={{ fontSize: '.78rem', color: 'var(--primary-text)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.08em' }}>
-              {t('Home.Badge')}
-            </div>
-            <h1 style={{ fontSize: 'clamp(1.4rem, 3.5vw, 2rem)', margin: '4px 0' }}>
+            <h1 style={{ fontSize: 'clamp(1.45rem, 3.5vw, 2.05rem)', margin: '0 0 6px' }}>
               {isFirstRun
                 ? (t('Dash.WelcomeTitle') || 'Welcome to JSCTrainer!')
                 : (t('Dash.Greeting', { name: user?.name?.split(' ')[0] || 'Athlete' }) || `Ready to train, ${user?.name?.split(' ')[0] || 'Athlete'}?`)}
@@ -138,14 +135,14 @@ export default function Home({ pwaInstallPrompt, onInstallPwa, socialAlertCount 
                 <span>{t('PWA.InstallApp') || 'Install App'}</span>
               </button>
             )}
-            <Link to="/config" className="btn btn-ghost btn-sm">
+            <Link to="/config?tab=appearance" className="btn btn-ghost btn-sm">
               <SettingsIcon size={15} />
               <span>{t('Nav.Config')}</span>
             </Link>
           </div>
         </div>
 
-        {/* Clear Single Primary CTA + Secondary Ghost CTAs */}
+        {/* Single Dominant Primary CTA + Secondary Stopwatch */}
         <div style={{ display: 'flex', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
           <Link
             to={
@@ -166,24 +163,24 @@ export default function Home({ pwaInstallPrompt, onInstallPwa, socialAlertCount 
                 : t('Home.PlayToday')}
             </span>
           </Link>
-          <Link to="/stopwatch" className="btn btn-secondary btn-lg">
+          <Link to="/stopwatch" className="btn btn-ghost btn-lg">
             <ClockIcon size={18} />
             <span>{t('Stopwatch.NavShort') || 'Stopwatch'}</span>
           </Link>
-          <Link to="/create?quick=1" className="btn btn-ghost btn-lg">
-            <ZapIcon size={18} />
+        </div>
+
+        {/* Compact Secondary Quick-Action Strip */}
+        <div className="home-secondary-strip">
+          <Link to="/create?quick=1" className="btn btn-ghost btn-sm">
+            <ZapIcon size={15} />
             <span>{t('QuickBuilder.ShortCta') || 'Quick 10s Builder'}</span>
           </Link>
-          <Link to="/create" className="btn btn-ghost btn-lg">
-            <PlusIcon size={18} />
+          <Link to="/create" className="btn btn-ghost btn-sm">
+            <PlusIcon size={15} />
             <span>{t('Home.CreateRoutine')}</span>
           </Link>
-          <Link to="/library" className="btn btn-ghost btn-lg">
-            <BookIcon size={18} />
-            <span>{t('Nav.Library') || 'Library'}</span>
-          </Link>
-          <Link to="/social" className="btn btn-ghost btn-lg">
-            <span aria-hidden="true">👥</span>
+          <Link to="/social" className="btn btn-ghost btn-sm">
+            <UsersIcon size={15} />
             <span>{t('Social.ShortNav') || 'Social'}</span>
             {socialAlertCount > 0 && <span className="social-alert-badge">{socialAlertCount}</span>}
           </Link>

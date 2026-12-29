@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { getSessions, deleteSession } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
 import {
@@ -34,7 +34,8 @@ import {
   TrendingUpIcon,
   CalendarIcon,
   TrophyIcon,
-  ZapIcon
+  ZapIcon,
+  UsersIcon
 } from '../components/Icons';
 
 function formatDuration(sec) {
@@ -683,6 +684,36 @@ export default function Tracking({ showToast }) {
           </div>
         </Modal>
       )}
+      {/* Contextual bridge to Social Weekly Rankings */}
+      <div
+        className="card"
+        style={{
+          marginTop: 22,
+          padding: '16px 18px',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 14,
+          flexWrap: 'wrap'
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <TrophyIcon size={22} style={{ color: 'var(--warn)', flexShrink: 0 }} />
+          <div>
+            <div style={{ fontWeight: 700, fontSize: '.95rem' }}>
+              {t('Tracking.CompareRankingTitle') || 'Compare your week with friends'}
+            </div>
+            <div style={{ fontSize: '.82rem', color: 'var(--text-2)' }}>
+              {t('Tracking.CompareRankingDesc') || 'Check the Weekly Friends Ranking and cheer each other’s sessions.'}
+            </div>
+          </div>
+        </div>
+        <Link to="/social?tab=rankings" className="btn btn-primary btn-sm">
+          <UsersIcon size={15} />
+          <span>{t('Tracking.CompareRankingBtn') || 'Weekly Rankings'}</span>
+        </Link>
+      </div>
+
       <AdBanner placement="history" />
     </div>
   );

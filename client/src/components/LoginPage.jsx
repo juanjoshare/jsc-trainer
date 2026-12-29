@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useConfig } from '../contexts/ConfigContext';
+import { SparklesIcon, RefreshIcon } from './Icons';
 
 export default function LoginPage() {
   const { googleClientId, saveClientId, loginWithGoogleCredential, authLoading, authError } = useAuth();
@@ -14,7 +15,14 @@ export default function LoginPage() {
   const [showConfigId, setShowConfigId] = useState(!hasClientId);
   const [inputClientId, setInputClientId] = useState(googleClientId || '');
   const [gsiReady, setGsiReady] = useState(() => Boolean(typeof window !== 'undefined' && window.google?.accounts?.id));
+  const [gsiSlow, setGsiSlow] = useState(false);
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost:5173';
+
+  useEffect(() => {
+    if (!hasClientId || gsiReady) return undefined;
+    const slowTimer = setTimeout(() => setGsiSlow(true), 5500);
+    return () => clearTimeout(slowTimer);
+  }, [hasClientId, gsiReady]);
 
   useEffect(() => {
     if (!hasClientId) return;
@@ -80,7 +88,10 @@ export default function LoginPage() {
         <div className="orb orb-3" />
       </div>
 
-      <div className="home-badge">🔒 {t('Auth.ProtectedTitle')}</div>
+      <div className="home-badge">
+        <SparklesIcon size={14} />
+        <span>{t('Auth.ProtectedTitle')}</span>
+      </div>
 
       <h1 className="home-title">
         {t('Auth.HeroTitle')}<br />
@@ -163,7 +174,22 @@ export default function LoginPage() {
               </div>
             )}
             {!gsiReady && (
-              <div style={{ fontSize: '.85rem', color: 'var(--text-3)' }}>Loading Google Sign-In...</div>
+              <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
+                <div className="skeleton" style={{ width: 280, height: 42, borderRadius: 99 }} />
+                <div style={{ fontSize: '.82rem', color: 'var(--text-3)' }}>
+                  {t('Auth.LoadingGoogle') || 'Loading Google Sign-In...'}
+                </div>
+                {gsiSlow && (
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    onClick={() => window.location.reload()}
+                  >
+                    <RefreshIcon size={14} />
+                    <span>{t('Auth.RetryGoogle') || 'Retry loading'}</span>
+                  </button>
+                )}
+              </div>
             )}
           </div>
 

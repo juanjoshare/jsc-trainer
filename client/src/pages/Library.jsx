@@ -30,7 +30,9 @@ import {
   WindIcon,
   SunIcon,
   SnowflakeIcon,
-  TargetIcon
+  TargetIcon,
+  GlobeIcon,
+  FilterIcon
 } from '../components/Icons';
 
 const CATEGORY_ICONS = {
@@ -78,8 +80,14 @@ export default function Library({ showToast }) {
   const [difficulty, setDifficulty] = useState('all');
   const [durationFilter, setDurationFilter] = useState('all');
   const [intervalTypeFilter, setIntervalTypeFilter] = useState('all');
+  const [showAdvancedFilters, setShowAdvancedFilters] = useState(false);
   const [previewRoutine, setPreviewRoutine] = useState(null);
   const [cloningId, setCloningId] = useState(null);
+
+  const activeAdvancedCount =
+    (difficulty !== 'all' ? 1 : 0) +
+    (durationFilter !== 'all' ? 1 : 0) +
+    (intervalTypeFilter !== 'all' ? 1 : 0);
 
   useEffect(() => {
     if (config?.focusProfile) {
@@ -175,7 +183,8 @@ export default function Library({ showToast }) {
             className={`period-pill ${activeLibTab === 'official' ? 'active' : ''}`}
             onClick={() => setActiveLibTab('official')}
           >
-            📚 {t('Lib.TabOfficial') || 'Official'}
+            <BookIcon size={14} />
+            <span>{t('Lib.TabOfficial') || 'Official'}</span>
           </button>
           <button
             type="button"
@@ -184,7 +193,8 @@ export default function Library({ showToast }) {
             className={`period-pill ${activeLibTab === 'community' ? 'active' : ''}`}
             onClick={() => setActiveLibTab('community')}
           >
-            🌍 {t('Lib.TabCommunity') || 'Community'}
+            <GlobeIcon size={14} />
+            <span>{t('Lib.TabCommunity') || 'Community'}</span>
           </button>
         </div>
       </div>
@@ -241,19 +251,36 @@ export default function Library({ showToast }) {
         </div>
       )}
 
-      {/* Search & Filters */}
-      <div className="card" style={{ marginBottom: 20, padding: 14 }}>
-        <div className="library-filters-grid">
+      {/* Compact Search + Collapsible Filters */}
+      <div className="card" style={{ marginBottom: 18, padding: 12 }}>
+        <div className="library-search-row">
           <input
             id="lib-search"
             name="search"
             type="text"
             className="form-input"
+            style={{ flex: '1 1 220px' }}
             aria-label={t('Lib.SearchPlaceholder') || 'Search routines'}
             placeholder={t('Lib.SearchPlaceholder') || 'Search by name or description...'}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          <button
+            type="button"
+            className={`btn btn-sm ${showAdvancedFilters || activeAdvancedCount > 0 ? 'btn-primary' : 'btn-ghost'}`}
+            aria-expanded={showAdvancedFilters}
+            onClick={() => setShowAdvancedFilters((s) => !s)}
+          >
+            <FilterIcon size={14} />
+            <span>
+              {t('Lib.FiltersBtn') || 'Filters'}
+              {activeAdvancedCount > 0 ? ` (${activeAdvancedCount})` : ''}
+            </span>
+          </button>
+        </div>
+
+        {showAdvancedFilters && (
+        <div className="library-advanced-filters">
           <select id="lib-difficulty" name="difficulty" aria-label={t('CreateEdit.Difficulty') || 'Difficulty'} className="form-select" value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
             <option value="all">{t('Lib.AllLevels') || 'All Levels'}</option>
             <option value="beginner">{t('Difficulty.Beginner') || 'Beginner'}</option>
@@ -273,6 +300,7 @@ export default function Library({ showToast }) {
             ))}
           </select>
         </div>
+        )}
       </div>
 
       {filtered.length === 0 ? (

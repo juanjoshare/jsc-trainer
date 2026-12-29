@@ -22,7 +22,10 @@ import {
   ClockIcon,
   TrashIcon,
   ArrowLeftIcon,
-  CheckIcon
+  CheckIcon,
+  UsersIcon,
+  GlobeIcon,
+  AwardIcon
 } from '../components/Icons';
 
 export default function Profile({ showToast }) {
@@ -222,8 +225,21 @@ export default function Profile({ showToast }) {
     );
   }
 
+  const liveHandleCheck = useMemo(() => validateSocialHandle(handleInput), [handleInput]);
+
   return (
     <div className="page-container" style={{ maxWidth: 860 }}>
+      <nav className="breadcrumb-bar" aria-label="Breadcrumb">
+        <Link to="/">
+          <ArrowLeftIcon size={14} />
+          <span>{t('Nav.Home')}</span>
+        </Link>
+        <span aria-hidden="true">/</span>
+        <Link to="/social">{t('Social.ShortNav') || 'Social'}</Link>
+        <span aria-hidden="true">/</span>
+        <span>@{profile.handle}</span>
+      </nav>
+
       <div className="page-header">
         <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
           <img
@@ -285,10 +301,11 @@ export default function Profile({ showToast }) {
             </>
           )}
           <Link to="/social" className="btn btn-ghost btn-sm">
-            <span>👥 {t('Social.ShortNav') || 'Social'}</span>
+            <UsersIcon size={15} />
+            <span>{t('Social.ShortNav') || 'Social'}</span>
           </Link>
           <Link to="/library?tab=community" className="btn btn-ghost btn-sm">
-            <ArrowLeftIcon size={15} />
+            <GlobeIcon size={15} />
             <span>{t('Lib.TabCommunity') || 'Community'}</span>
           </Link>
         </div>
@@ -351,8 +368,9 @@ export default function Profile({ showToast }) {
 
           {badges.length > 0 && (
             <div className="card" style={{ marginBottom: 18 }}>
-              <h2 style={{ fontSize: '1.02rem', marginBottom: 12 }}>
-                🏅 {t('Profile.AchievementsTitle') || 'Achievements'} ({badges.filter((b) => b.unlocked).length}/{badges.length})
+              <h2 style={{ fontSize: '1.02rem', marginBottom: 12, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <AwardIcon size={18} style={{ color: 'var(--primary-text)' }} />
+                <span>{t('Profile.AchievementsTitle') || 'Achievements'} ({badges.filter((b) => b.unlocked).length}/{badges.length})</span>
               </h2>
               <div className="achievement-badges-grid">
                 {badges.map((b) => (
@@ -419,7 +437,19 @@ export default function Profile({ showToast }) {
                   }}
                 />
               </div>
-              {handleError && <span className="form-error">{handleError}</span>}
+              {handleError ? (
+                <span className="form-error">{handleError}</span>
+              ) : handleInput && !liveHandleCheck.valid ? (
+                <span className="form-error">
+                  {liveHandleCheck.error === 'reserved'
+                    ? (t('Profile.HandleReserved') || 'This @handle is reserved.')
+                    : (t('Profile.HandleFormatError') || 'Use 3-24 lowercase letters, numbers, or underscores.')}
+                </span>
+              ) : handleInput && liveHandleCheck.valid ? (
+                <span style={{ fontSize: '.78rem', color: 'var(--success)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                  <CheckIcon size={13} /> @{liveHandleCheck.handle} {t('Profile.HandleValid') || 'valid format'}
+                </span>
+              ) : null}
             </div>
 
             <div className="form-group">
@@ -494,8 +524,9 @@ export default function Profile({ showToast }) {
 
       {/* Published Community Routines */}
       <div className="card">
-        <h2 style={{ fontSize: '1.06rem', marginBottom: 12 }}>
-          🌍 {t('Profile.PublishedRoutines') || 'Published Community Routines'} ({publishedRoutines.length})
+        <h2 style={{ fontSize: '1.06rem', marginBottom: 12, display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+          <GlobeIcon size={18} style={{ color: 'var(--primary-text)' }} />
+          <span>{t('Profile.PublishedRoutines') || 'Published Community Routines'} ({publishedRoutines.length})</span>
         </h2>
 
         {publishedRoutines.length === 0 ? (

@@ -129,7 +129,46 @@ function ColorDropdown({ selectedColor, onSelect, label = 'Choose color' }) {
   );
 }
 
-const THEMES = [
+const MODERN_THEMES_2026 = [
+  {
+    id: 'studio',
+    key: 'Theme.Studio',
+    descKey: 'Theme.StudioDesc',
+    badge: '2026',
+    bg: '#0c0d10',
+    surface: '#14161c',
+    primary: '#ff5a1f',
+    accent: '#c8ff2e',
+    text: '#f3f4f6',
+    radius: '8px'
+  },
+  {
+    id: 'spatial',
+    key: 'Theme.Spatial',
+    descKey: 'Theme.SpatialDesc',
+    badge: '2026',
+    bg: 'radial-gradient(circle at 25% 15%, rgba(59,130,246,0.35), #07090f 75%)',
+    surface: 'rgba(28,35,56,0.72)',
+    primary: '#3b82f6',
+    accent: '#30e88a',
+    text: '#f4f7ff',
+    radius: '999px'
+  },
+  {
+    id: 'swiss',
+    key: 'Theme.Swiss',
+    descKey: 'Theme.SwissDesc',
+    badge: '2026',
+    bg: '#f5f4ef',
+    surface: '#ffffff',
+    primary: '#111214',
+    accent: '#e03a1a',
+    text: '#111214',
+    radius: '4px'
+  }
+];
+
+const CLASSIC_THEMES = [
   { id: 'obsidian', key: 'Theme.Obsidian', primary: '#6c63ff', accent: '#ff6584', bg: '#0a0a0f' },
   { id: 'cyber', key: 'Theme.Cyber', primary: '#00f2fe', accent: '#ff007f', bg: '#050814' },
   { id: 'emerald', key: 'Theme.Emerald', primary: '#10b981', accent: '#34d399', bg: '#04120e' },
@@ -153,7 +192,7 @@ export default function Config({ showToast }) {
   const analyticsSummary = getProductAnalyticsSummary();
   
   const [language, setLanguage] = useState(config?.language || 'en');
-  const [theme, setTheme] = useState(config?.theme || 'obsidian');
+  const [theme, setTheme] = useState(config?.theme || 'studio');
   const [timerSize, setTimerSize] = useState(config?.timerSize || 'large');
   const [prepTimeSec, setPrepTimeSec] = useState(config?.prepTimeSec ?? 5);
   const [preChangeWarningSec, setPreChangeWarningSec] = useState(config?.preChangeWarningSec ?? 3);
@@ -172,8 +211,8 @@ export default function Config({ showToast }) {
   const resetFromConfig = (cfg) => {
     if (!cfg) return;
     setLanguage(cfg.language);
-    setTheme(cfg.theme || 'obsidian');
-    document.documentElement.setAttribute('data-theme', cfg.theme || 'obsidian');
+    setTheme(cfg.theme || 'studio');
+    document.documentElement.setAttribute('data-theme', cfg.theme || 'studio');
     setTimerSize(cfg.timerSize || 'large');
     setPrepTimeSec(cfg.prepTimeSec ?? 5);
     setPreChangeWarningSec(cfg.preChangeWarningSec ?? 3);
@@ -197,7 +236,7 @@ export default function Config({ showToast }) {
     if (!config) return false;
     return (
       language !== config.language ||
-      theme !== (config.theme || 'obsidian') ||
+      theme !== (config.theme || 'studio') ||
       timerSize !== (config.timerSize || 'large') ||
       Number(prepTimeSec) !== Number(config.prepTimeSec ?? 5) ||
       Number(preChangeWarningSec) !== Number(config.preChangeWarningSec ?? 3) ||
@@ -509,9 +548,56 @@ export default function Config({ showToast }) {
       {/* Theme Selector Card */}
       {activeTab === 'appearance' && (
       <div className="card" style={{ marginBottom: '2rem' }}>
-        <h2 style={{ fontSize: '1.2rem', marginBottom: '1.2rem' }}>{t('Config.Theme')}</h2>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '12px' }}>
-          {THEMES.map((th) => {
+        <h2 style={{ fontSize: '1.2rem', marginBottom: 4 }}>{t('Config.Theme')}</h2>
+        <p style={{ fontSize: '.86rem', color: 'var(--text-2)', marginBottom: 16 }}>
+          {t('Theme.Section2026Hint') || 'Choose between 3 modern 2026 design systems (live preview) or classic color themes.'}
+        </p>
+
+        <div style={{ fontSize: '.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.08em', color: 'var(--text-3)', marginBottom: 10 }}>
+          {t('Theme.Section2026') || '2026 Design Styles'}
+        </div>
+        <div className="theme-worlds-grid">
+          {MODERN_THEMES_2026.map((th) => {
+            const isSelected = theme === th.id;
+            return (
+              <button
+                type="button"
+                key={th.id}
+                aria-pressed={isSelected}
+                className={`theme-world-card${isSelected ? ' selected' : ''}`}
+                onClick={() => handleSelectTheme(th.id)}
+              >
+                <div className="theme-world-preview" style={{ background: th.bg }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: '.86rem', fontWeight: 700, color: th.text }}>
+                      00:45
+                    </span>
+                    <span style={{ width: 22, height: 10, borderRadius: th.radius, background: th.accent }} />
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                    <span style={{ flex: 1, height: 16, borderRadius: th.radius, background: th.surface, border: '1px solid rgba(128,128,128,0.22)' }} />
+                    <span style={{ width: 42, height: 16, borderRadius: th.radius, background: th.primary }} />
+                  </div>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                  <strong style={{ fontSize: '.95rem', color: isSelected ? 'var(--primary-text)' : 'var(--text)' }}>
+                    {t(th.key)}
+                  </strong>
+                  {isSelected && <CheckIcon size={15} style={{ color: 'var(--primary-text)' }} />}
+                </div>
+                <span style={{ fontSize: '.78rem', color: 'var(--text-2)', lineHeight: 1.4 }}>
+                  {t(th.descKey)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ fontSize: '.78rem', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.08em', color: 'var(--text-3)', marginBottom: 10 }}>
+          {t('Theme.SectionClassic') || 'Classic Themes'}
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: '10px' }}>
+          {CLASSIC_THEMES.map((th) => {
             const isSelected = theme === th.id;
             return (
               <button
@@ -523,23 +609,23 @@ export default function Config({ showToast }) {
                   background: 'var(--surface-2)',
                   border: isSelected ? '2px solid var(--primary)' : '1px solid var(--border)',
                   borderRadius: 'var(--radius)',
-                  padding: '14px',
+                  padding: '12px',
                   cursor: 'pointer',
                   fontFamily: 'var(--font)',
                   display: 'flex',
                   flexDirection: 'column',
                   alignItems: 'center',
-                  gap: '10px',
+                  gap: '8px',
                   boxShadow: isSelected ? 'var(--shadow-glow)' : 'none',
                   transition: 'transform 0.15s ease, border-color 0.15s ease'
                 }}
               >
                 <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                  <span style={{ width: '16px', height: '16px', borderRadius: '50%', background: th.primary }} />
-                  <span style={{ width: '16px', height: '16px', borderRadius: '50%', background: th.accent }} />
-                  <span style={{ width: '16px', height: '16px', borderRadius: '50%', background: th.bg, border: '1px solid rgba(128,128,128,0.35)' }} />
+                  <span style={{ width: '15px', height: '15px', borderRadius: '50%', background: th.primary }} />
+                  <span style={{ width: '15px', height: '15px', borderRadius: '50%', background: th.accent }} />
+                  <span style={{ width: '15px', height: '15px', borderRadius: '50%', background: th.bg, border: '1px solid rgba(128,128,128,0.35)' }} />
                 </div>
-                <span style={{ fontSize: '.88rem', fontWeight: isSelected ? 700 : 500, color: isSelected ? 'var(--primary-text)' : 'var(--text)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                <span style={{ fontSize: '.84rem', fontWeight: isSelected ? 700 : 500, color: isSelected ? 'var(--primary-text)' : 'var(--text)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
                   <span>{t(th.key)}</span>
                   {isSelected && <CheckIcon size={14} />}
                 </span>
