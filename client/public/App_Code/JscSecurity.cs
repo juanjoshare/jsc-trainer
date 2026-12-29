@@ -97,6 +97,7 @@ namespace JSCTrainer.Backend
 
         private static readonly object LockObj = new object();
         private static readonly Dictionary<string, Bucket> Buckets = new Dictionary<string, Bucket>();
+        private const int MaxTrackedBuckets = 10000;
 
         public static bool IsAllowed(string key, int maxRequests, int windowSeconds, out int retryAfterSeconds)
         {
@@ -109,6 +110,14 @@ namespace JSCTrainer.Backend
                 Bucket bucket;
                 if (!Buckets.TryGetValue(key, out bucket))
                 {
+                    if (Buckets.Count >= MaxTrackedBuckets)
+                    {
+                        CleanupStaleBuckets(cutoff);
+                        if (Buckets.Count >= MaxTrackedBuckets)
+                        {
+                            EvictOldestBuckets(MaxTrackedBuckets / 4);
+                        }
+                    }
                     bucket = new Bucket();
                     Buckets[key] = bucket;
                 }
@@ -132,6 +141,25 @@ namespace JSCTrainer.Backend
                     CleanupStaleBuckets(cutoff);
                 }
                 return true;
+            }
+        }
+
+        private static void EvictOldestBuckets(int targetRemoveCount)
+        {
+            List<KeyValuePair<string, DateTime>> entries = new List<KeyValuePair<string, DateTime>>(Buckets.Count);
+            foreach (KeyValuePair<string, Bucket> kv in Buckets)
+            {
+                DateTime ts = kv.Value.Timestamps.Count > 0 ? kv.Value.Timestamps.Peek() : DateTime.MinValue;
+                entries.Add(new KeyValuePair<string, DateTime>(kv.Key, ts));
+            }
+            entries.Sort(delegate(KeyValuePair<string, DateTime> a, KeyValuePair<string, DateTime> b)
+            {
+                return a.Value.CompareTo(b.Value);
+            });
+            int removeCount = Math.Min(targetRemoveCount, entries.Count);
+            for (int i = 0; i < removeCount; i++)
+            {
+                Buckets.Remove(entries[i].Key);
             }
         }
 
@@ -488,6 +516,7 @@ namespace JSCTrainer.Backend
             res.Headers["X-Content-Type-Options"] = "nosniff";
             res.Headers["X-Frame-Options"] = "DENY";
             res.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
+            res.Headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()";
             res.Headers["Cache-Control"] = "no-store, no-cache, must-revalidate";
 
             string origin = context.Request.Headers["Origin"];
@@ -543,15 +572,73 @@ namespace JSCTrainer.Backend
             response.Write(JscJson.Serialize(err));
         }
 
+        private static bool IsTrustedProxyIp(string ipText)
+        {
+            if (string.IsNullOrWhiteSpace(ipText)) return false;
+            string clean = ipText.Trim();
+            string[] configured = JscConfig.GetTrustedProxyIps();
+            for (int i = 0; i < configured.Length; i++)
+            {
+                if (string.Equals(configured[i], clean, StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+
+            IPAddress parsed;
+            if (!IPAddress.TryParse(clean, out parsed)) return false;
+            if (IPAddress.IsLoopback(parsed)) return true;
+
+            if (JscConfig.TrustPrivateNetworkProxies() && JscEmbedInspector.IsPrivateOrReservedIp(parsed))
+            {
+                return true;
+            }
+            return false;
+        }
+
+        private static string TryNormalizeIp(string candidate)
+        {
+            if (string.IsNullOrWhiteSpace(candidate)) return null;
+            string trimmed = candidate.Trim();
+            if (trimmed.Length > 64) return null;
+            IPAddress ip;
+            return IPAddress.TryParse(trimmed, out ip) ? ip.ToString() : null;
+        }
+
         public static string GetClientIp(HttpRequest request)
         {
             if (request == null) return "unknown";
-            string fwd = request.Headers["X-Forwarded-For"];
-            if (!string.IsNullOrWhiteSpace(fwd))
+            string remoteIp = string.IsNullOrWhiteSpace(request.UserHostAddress) ? "unknown" : request.UserHostAddress.Trim();
+
+            // Security best practice: only inspect proxy forwarding headers when the direct socket peer
+            // is a trusted loopback or LAN reverse proxy (prevents X-Forwarded-For rate-limit spoofing).
+            if (IsTrustedProxyIp(remoteIp))
             {
-                return fwd.Split(',')[0].Trim();
+                string cfIp = TryNormalizeIp(request.Headers["CF-Connecting-IP"]);
+                if (!string.IsNullOrEmpty(cfIp))
+                {
+                    return cfIp;
+                }
+
+                string fwd = request.Headers["X-Forwarded-For"];
+                if (!string.IsNullOrWhiteSpace(fwd))
+                {
+                    // Walk right-to-left to pick the closest untrusted client IP appended by our proxy,
+                    // ignoring any forged leftmost entries injected by the caller.
+                    string[] parts = fwd.Split(',');
+                    for (int i = parts.Length - 1; i >= 0; i--)
+                    {
+                        string normalized = TryNormalizeIp(parts[i]);
+                        if (string.IsNullOrEmpty(normalized)) continue;
+                        if (!IsTrustedProxyIp(normalized))
+                        {
+                            return normalized;
+                        }
+                    }
+                }
             }
-            return string.IsNullOrWhiteSpace(request.UserHostAddress) ? "unknown" : request.UserHostAddress;
+
+            return TryNormalizeIp(remoteIp) ?? "unknown";
         }
     }
 }

@@ -93,9 +93,8 @@ function stripPrivateTreeData(items = []) {
     return {
       ...item,
       images: [],
-      attachments: (Array.isArray(item.attachments) ? item.attachments : []).filter(
-        (att) => Number(att?.sizeBytes || 0) <= 100000
-      )
+      // Security best practice: strip binary data: attachments when sharing user-to-user or publicly
+      attachments: []
     };
   });
 }

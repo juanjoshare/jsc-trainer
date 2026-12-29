@@ -82,31 +82,35 @@ test('createSidePanelCompanionBridge handles HELLO handshake, sends sanitized OP
     changeNotifications += 1;
   });
 
-  // Ignore messages from untrusted sources
+  // Ignore messages from untrusted sources or arbitrary web origins (REACT-POSTMSG-001)
   for (const fn of listeners) {
-    fn({ source: {}, data: { type: COMPANION_MSG_HELLO, version: 1 } });
+    fn({ source: {}, origin: 'chrome-extension://abcdef123456', data: { type: COMPANION_MSG_HELLO, version: 1 } });
+    fn({ source: parentWin, origin: 'https://evil.example', data: { type: COMPANION_MSG_HELLO, version: 1 } });
   }
   assert.equal(bridge.isActive(), false);
+  assert.equal(posted.length, 0);
 
-  // Accept HELLO from parent window (after initial PING)
-  assert.equal(posted[0].msg.type, COMPANION_MSG_PING);
+  // Accept HELLO from parent window with trusted browser extension origin
+  const extOrigin = 'chrome-extension://abcdefghijklmnop';
   for (const fn of listeners) {
-    fn({ source: parentWin, data: { type: COMPANION_MSG_HELLO, version: 1 } });
+    fn({ source: parentWin, origin: extOrigin, data: { type: COMPANION_MSG_HELLO, version: 1 } });
   }
   assert.equal(bridge.isActive(), true);
   assert.equal(changeNotifications, 1);
-  assert.equal(posted[1].msg.type, COMPANION_MSG_READY);
+  assert.equal(posted[0].msg.type, COMPANION_MSG_READY);
+  assert.equal(posted[0].targetOrigin, extOrigin);
 
   // Reject unsafe URL
   const bad = bridge.openUrl('javascript:alert(1)', 'Bad');
   assert.equal(bad.sent, false);
   assert.equal(bad.reason, 'invalid_url');
 
-  // Send valid http(s) URL
+  // Send valid http(s) URL pinned to verified extension origin (never '*')
   const ok = bridge.openUrl('songsterr.com/a/wsa/demo', 'Songsterr Demo');
   assert.equal(ok.sent, true);
   assert.equal(ok.url, 'https://songsterr.com/a/wsa/demo');
-  assert.deepEqual(posted[2].msg, {
+  assert.equal(posted[1].targetOrigin, extOrigin);
+  assert.deepEqual(posted[1].msg, {
     type: COMPANION_MSG_OPEN_URL,
     url: 'https://songsterr.com/a/wsa/demo',
     title: 'Songsterr Demo',

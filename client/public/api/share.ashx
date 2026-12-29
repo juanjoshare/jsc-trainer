@@ -2,11 +2,14 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Text.RegularExpressions;
 using System.Web;
 using JSCTrainer.Backend;
 
 public class ShareHandler : IHttpHandler
 {
+    private static readonly Regex ShareCodeRegex = new Regex("^[a-zA-Z0-9_-]{8,24}$", RegexOptions.Compiled);
+
     public void ProcessRequest(HttpContext context)
     {
         if (!JscRequestPipeline.BeginApiRequest(context, "share", 60))
@@ -28,6 +31,18 @@ public class ShareHandler : IHttpHandler
         {
             if (method == "GET" && string.Equals(action, "checkEmbed", StringComparison.OrdinalIgnoreCase))
             {
+                // Require authenticated session + per-user rate limit to prevent unauthenticated SSRF probing
+                AuthenticatedSession probeSession = JscRequestPipeline.RequireAuth(context, store, appDataDir);
+                if (probeSession == null) return;
+
+                int probeRetry;
+                if (!SlidingWindowRateLimiter.IsAllowed("checkembed:" + probeSession.User.Id, 20, 60, out probeRetry))
+                {
+                    context.Response.Headers["Retry-After"] = probeRetry.ToString();
+                    JscSecurity.WriteJsonError(context.Response, 429, "rate_limited", "Too many embed checks. Please wait briefly.");
+                    return;
+                }
+
                 string targetUrl = context.Request.QueryString["url"];
                 string host = context.Request.Url != null ? context.Request.Url.Host : null;
                 try
@@ -70,9 +85,13 @@ public class ShareHandler : IHttpHandler
                     JscSecurity.WriteJsonError(context.Response, 404, "not_found", "Shared routine not found.");
                     return;
                 }
+                // Strip internal ownerUserId from public response
+                Dictionary<string, object> publicShare = new Dictionary<string, object>(shared);
+                publicShare.Remove("ownerUserId");
+
                 Dictionary<string, object> res = new Dictionary<string, object>();
                 res["success"] = true;
-                res["share"] = shared;
+                res["share"] = publicShare;
                 context.Response.Write(JscJson.Serialize(res));
                 return;
             }
@@ -92,11 +111,13 @@ public class ShareHandler : IHttpHandler
                     return;
                 }
 
-                string shareCode = JscJson.GetString(req, "shareCode");
-                if (string.IsNullOrWhiteSpace(shareCode))
-                {
-                    shareCode = Guid.NewGuid().ToString("N").Substring(0, 10);
-                }
+                string rawShareCode = (JscJson.GetString(req, "shareCode") ?? "").Trim();
+                string shareCode = (!string.IsNullOrEmpty(rawShareCode) && ShareCodeRegex.IsMatch(rawShareCode))
+                    ? rawShareCode
+                    : Guid.NewGuid().ToString("N").Substring(0, 12);
+
+                // Sanitize shared routine snapshot server-side (strip heavy/unsafe attachments & unsafe link schemes)
+                JscSocialStore.SanitizeRoutineSnapshot(routine);
 
                 Dictionary<string, object> shareRecord = new Dictionary<string, object>();
                 shareRecord["id"] = Guid.NewGuid().ToString();
@@ -110,10 +131,13 @@ public class ShareHandler : IHttpHandler
 
                 store.SaveSharedRoutine(session.User.Id, shareRecord);
 
+                Dictionary<string, object> publicShareOut = new Dictionary<string, object>(shareRecord);
+                publicShareOut.Remove("ownerUserId");
+
                 Dictionary<string, object> res = new Dictionary<string, object>();
                 res["success"] = true;
                 res["shareCode"] = shareCode;
-                res["share"] = shareRecord;
+                res["share"] = publicShareOut;
                 context.Response.Write(JscJson.Serialize(res));
                 return;
             }

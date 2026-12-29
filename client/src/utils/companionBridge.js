@@ -45,8 +45,14 @@ export function shouldUseSidePanelCompanion({ isCompanionActive = false, media =
   return embed.kind === 'webpage' || embed.kind === 'pdf_embed';
 }
 
+function isTrustedExtensionOrigin(origin) {
+  if (typeof origin !== 'string' || !origin) return false;
+  return /^(?:chrome-extension|moz-extension|extension):\/\/[a-z0-9_-]+$/i.test(origin.trim());
+}
+
 export function createSidePanelCompanionBridge({ win = typeof window !== 'undefined' ? window : null } = {}) {
   let active = detectSidePanelCompanion({ win });
+  let trustedParentOrigin = null;
   const subscribers = new Set();
 
   const notify = () => {
@@ -59,10 +65,12 @@ export function createSidePanelCompanionBridge({ win = typeof window !== 'undefi
     });
   };
 
-  const postToParent = (payload) => {
+  const postToParent = (payload, explicitOrigin = null) => {
     if (!win || !win.parent || win.parent === win.self) return false;
+    const targetOrigin = explicitOrigin || trustedParentOrigin;
+    if (!targetOrigin) return false;
     try {
-      win.parent.postMessage(payload, '*');
+      win.parent.postMessage(payload, targetOrigin);
       return true;
     } catch {
       return false;
@@ -71,8 +79,11 @@ export function createSidePanelCompanionBridge({ win = typeof window !== 'undefi
 
   const handleMessage = (event) => {
     if (!win || !event || event.source !== win.parent) return;
+    // Security best practice (REACT-POSTMSG-001): accept companion handshake only from browser extension origins
+    if (!isTrustedExtensionOrigin(event.origin)) return;
     const data = event.data;
     if (data && data.type === COMPANION_MSG_HELLO) {
+      trustedParentOrigin = event.origin;
       try {
         win.sessionStorage?.setItem(COMPANION_SESSION_KEY, '1');
       } catch {
@@ -82,17 +93,12 @@ export function createSidePanelCompanionBridge({ win = typeof window !== 'undefi
         active = true;
         notify();
       }
-      postToParent({ type: COMPANION_MSG_READY, version: 1 });
+      postToParent({ type: COMPANION_MSG_READY, version: 1 }, event.origin);
     }
   };
 
   if (win && typeof win.addEventListener === 'function') {
     win.addEventListener('message', handleMessage);
-    if (active) {
-      postToParent({ type: COMPANION_MSG_READY, version: 1 });
-    } else if (win.parent && win.parent !== win.self) {
-      postToParent({ type: COMPANION_MSG_PING, version: 1 });
-    }
   }
 
   return {

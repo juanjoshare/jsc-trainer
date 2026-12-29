@@ -21,6 +21,33 @@ export default function EmbeddedMediaModal({
   const { t } = useConfig();
   const [popupError, setPopupError] = useState(false);
   const [frameBlocked, setFrameBlocked] = useState(false);
+  const [pdfBlobUrl, setPdfBlobUrl] = useState('');
+
+  // Convert validated application/pdf data: URIs to Blob URLs with forced PDF MIME (prevents active HTML execution)
+  useEffect(() => {
+    if (media?.kind !== 'attachment' || resolveAttachmentPreviewKind(media.item) !== 'pdf') {
+      setPdfBlobUrl('');
+      return undefined;
+    }
+    const dataUrl = String(media.item?.dataUrl || '');
+    const commaIdx = dataUrl.indexOf(',');
+    if (commaIdx === -1 || !/^data:application\/pdf;base64,/i.test(dataUrl)) {
+      setPdfBlobUrl('');
+      return undefined;
+    }
+    try {
+      const bin = atob(dataUrl.slice(commaIdx + 1));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytes], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      setPdfBlobUrl(url);
+      return () => URL.revokeObjectURL(url);
+    } catch {
+      setPdfBlobUrl('');
+      return undefined;
+    }
+  }, [media]);
 
   const iframeRef = useRef(null);
   const fallbackAttemptedRef = useRef(false);
@@ -142,6 +169,7 @@ export default function EmbeddedMediaModal({
           <iframe
             src={embed.embedUrl}
             title={title}
+            sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
             allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
@@ -231,6 +259,7 @@ export default function EmbeddedMediaModal({
             src={embed.embedUrl}
             title={title}
             className="media-frame-web"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
             allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
             allowFullScreen
             referrerPolicy="strict-origin-when-cross-origin"
@@ -274,11 +303,11 @@ export default function EmbeddedMediaModal({
           />
         </div>
       );
-    } else if (previewKind === 'pdf') {
+    } else if (previewKind === 'pdf' && pdfBlobUrl) {
       headerIcon = <FileTextIcon size={18} style={{ color: '#fbbf24' }} />;
       bodyContent = (
         <iframe
-          src={item.dataUrl}
+          src={pdfBlobUrl}
           title={item.name || 'PDF'}
           className="media-frame-web"
         />

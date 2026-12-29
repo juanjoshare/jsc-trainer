@@ -121,6 +121,17 @@ public class FriendsHandler : IHttpHandler
                 {
                     string handle = JscJson.GetString(req, "handle", "");
                     string email = JscJson.GetString(req, "email", "");
+                    if (!string.IsNullOrWhiteSpace(email) && string.IsNullOrWhiteSpace(handle))
+                    {
+                        // Anti-enumeration rate limit: max 5 email lookups per 15 minutes per user
+                        int emailRetry;
+                        if (!SlidingWindowRateLimiter.IsAllowed("friends_email:" + session.User.Id, 5, 900, out emailRetry))
+                        {
+                            context.Response.Headers["Retry-After"] = emailRetry.ToString();
+                            JscSecurity.WriteJsonError(context.Response, 429, "rate_limited", "Too many email invitations right now. Please try again in a few minutes or share your WhatsApp/profile link.");
+                            return;
+                        }
+                    }
                     Dictionary<string, object> r = friendsStore.SendFriendRequest(session.User, handle, email);
                     r["success"] = true;
                     context.Response.Write(JscJson.Serialize(r));

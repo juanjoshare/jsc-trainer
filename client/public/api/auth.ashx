@@ -86,6 +86,8 @@ public class AuthHandler : IHttpHandler
                 }
                 store.RevokeToken(session.Jti, session.User.Id, session.ExpiresAtUnix);
                 store.DeleteUserAccount(session.User.Id);
+                // GDPR complete erasure: purge social profile, published routines, friendships, direct shares, kudos & email index
+                new JscSocialStore(appDataDir).PurgeUserSocialData(session.User.Id);
                 Dictionary<string, object> res = new Dictionary<string, object>();
                 res["success"] = true;
                 res["deleted"] = true;
@@ -131,6 +133,7 @@ public class AuthHandler : IHttpHandler
 
         UserRecord user = store.UpsertGoogleUser(gUser);
         int migratedCollections = store.MigrateLegacyFilesForUser(user);
+        try { new JscSocialFriendsStore(appDataDir).IndexUserEmail(user.Id, user.Email); } catch { }
 
         string secret = JscConfig.GetAuthSecret(appDataDir);
         int ttl = JscConfig.GetSessionTtlSeconds();

@@ -43,6 +43,13 @@ namespace JSCTrainer.Backend
                 return false;
             }
 
+            // Restrict outbound probes strictly to standard web ports 80 / 443 to prevent internal port scanning
+            if (uri.Port != 80 && uri.Port != 443)
+            {
+                errorReason = "disallowed_port";
+                return false;
+            }
+
             if (!string.IsNullOrEmpty(uri.UserInfo) || string.IsNullOrWhiteSpace(uri.DnsSafeHost))
             {
                 errorReason = "invalid_host";
@@ -134,6 +141,14 @@ namespace JSCTrainer.Backend
                 }
                 // Unique Local Addresses fc00::/7
                 if ((bytes[0] & 0xFE) == 0xFC) return true;
+                // 6to4 (2002::/16), Teredo (2001:0000::/32), Documentation (2001:db8::/32), Discard-Only (0100::/64)
+                if (bytes.Length == 16)
+                {
+                    if (bytes[0] == 0x20 && bytes[1] == 0x02) return true;
+                    if (bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x00 && bytes[3] == 0x00) return true;
+                    if (bytes[0] == 0x20 && bytes[1] == 0x01 && bytes[2] == 0x0d && bytes[3] == 0xb8) return true;
+                    if (bytes[0] == 0x01 && bytes[1] == 0x00) return true;
+                }
             }
 
             return false;
@@ -280,6 +295,8 @@ namespace JSCTrainer.Backend
             req.AllowAutoRedirect = false;
             req.Timeout = TimeoutMs;
             req.ReadWriteTimeout = TimeoutMs;
+            req.MaximumResponseHeadersLength = 16; // 16 KB header cap
+            req.AutomaticDecompression = DecompressionMethods.None;
             req.UserAgent = "Mozilla/5.0 (compatible; JSCTrainer/2.0)";
 
             try

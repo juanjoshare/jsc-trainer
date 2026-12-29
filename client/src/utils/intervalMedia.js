@@ -182,17 +182,42 @@ export function normalizeIntervalLinks(rawLinks) {
   return clean;
 }
 
+const UNSAFE_DATA_MIME_RE = /^(?:text\/html|application\/xhtml\+xml|image\/svg\+xml|application\/javascript|text\/javascript|application\/x-javascript|text\/xml|application\/xml)$/i;
+const SAFE_DATA_URI_RE = /^data:([a-z0-9.+-]+\/[a-z0-9.+-]+)(?:;[a-z0-9.=+-]+)*(;base64)?,/i;
+
+/**
+ * Extracts and validates the real MIME type inside a data: URI to block active content
+ * smuggling (e.g. data:text/html or data:image/svg+xml disguised as .pdf).
+ */
+export function extractDataUrlMime(dataUrl) {
+  if (typeof dataUrl !== 'string') return null;
+  const m = SAFE_DATA_URI_RE.exec(dataUrl.trim());
+  return m ? m[1].toLowerCase() : null;
+}
+
+export function isSafeAttachmentDataUrl(dataUrl) {
+  const mime = extractDataUrlMime(dataUrl);
+  if (!mime) return false;
+  if (UNSAFE_DATA_MIME_RE.test(mime)) return false;
+  if (mime === 'application/pdf' || mime === 'application/json' || mime === 'application/octet-stream') return true;
+  if (/^image\/(?:png|jpeg|jpg|webp|gif)$/.test(mime)) return true;
+  if (mime.startsWith('audio/') || mime.startsWith('video/')) return true;
+  if (mime === 'text/plain' || mime === 'text/csv' || mime === 'text/markdown') return true;
+  return false;
+}
+
 export function normalizeIntervalAttachments(rawAttachments) {
   if (!Array.isArray(rawAttachments) || rawAttachments.length === 0) return [];
   const clean = [];
   for (const att of rawAttachments) {
     if (!att || typeof att !== 'object') continue;
-    const dataUrl = typeof att.dataUrl === 'string' ? att.dataUrl : '';
-    if (!dataUrl.startsWith('data:')) continue;
+    const dataUrl = typeof att.dataUrl === 'string' ? att.dataUrl.trim() : '';
+    if (!isSafeAttachmentDataUrl(dataUrl)) continue;
+    const realMime = extractDataUrlMime(dataUrl) || 'application/octet-stream';
     clean.push({
       id: att.id || createMediaId(),
       name: (typeof att.name === 'string' && att.name.trim() ? att.name.trim() : 'attachment').slice(0, 120),
-      mimeType: typeof att.mimeType === 'string' ? att.mimeType : 'application/octet-stream',
+      mimeType: realMime,
       sizeBytes: Math.max(0, Number(att.sizeBytes) || 0),
       dataUrl,
       autoOpen: Boolean(att.autoOpen)
@@ -230,16 +255,20 @@ export function canonicalizeIntervalAttachments(rawAttachments) {
 
 export function resolveAttachmentPreviewKind(att) {
   if (!att) return 'download';
-  const mime = (att.mimeType || '').toLowerCase();
+  // Security best practice: trust the actual data: URI MIME, never just filename/claimed mimeType
+  const realMime = extractDataUrlMime(att.dataUrl || '');
+  if (!realMime || UNSAFE_DATA_MIME_RE.test(realMime)) return 'download';
   const name = (att.name || '').toLowerCase();
-  if (mime.startsWith('image/') && !mime.includes('svg')) return 'image';
-  if (mime === 'application/pdf' || name.endsWith('.pdf')) return 'pdf';
-  if (mime.startsWith('video/')) return 'video';
-  if (mime.startsWith('audio/')) return 'audio';
+  if (/^image\/(?:png|jpeg|jpg|webp|gif)$/.test(realMime)) return 'image';
+  if (realMime === 'application/pdf') return 'pdf';
+  if (realMime.startsWith('video/')) return 'video';
+  if (realMime.startsWith('audio/')) return 'audio';
   if (
-    mime.startsWith('text/') ||
-    mime === 'application/json' ||
-    /\.(txt|md|csv|json|log)$/.test(name)
+    realMime === 'text/plain' ||
+    realMime === 'text/csv' ||
+    realMime === 'text/markdown' ||
+    realMime === 'application/json' ||
+    (realMime === 'application/octet-stream' && /\.(txt|md|csv|json|log)$/.test(name))
   ) {
     return 'text';
   }
@@ -278,13 +307,14 @@ export function readFileAsAttachment(file, options = {}) {
     reader.onerror = () => reject(new Error(`Failed to read "${file.name}".`));
     reader.onload = (e) => {
       const dataUrl = typeof e.target?.result === 'string' ? e.target.result : '';
-      if (!dataUrl.startsWith('data:')) {
-        return reject(new Error(`Could not encode "${file.name}".`));
+      if (!isSafeAttachmentDataUrl(dataUrl)) {
+        return reject(new Error(`Unsupported or unsafe file type for "${file.name}".`));
       }
+      const realMime = extractDataUrlMime(dataUrl) || file.type || 'application/octet-stream';
       resolve({
         id: createMediaId(),
         name: file.name || 'file',
-        mimeType: file.type || 'application/octet-stream',
+        mimeType: realMime,
         sizeBytes: file.size || 0,
         dataUrl,
         autoOpen: false
@@ -493,9 +523,20 @@ export async function checkUrlEmbeddability(rawUrl, options = {}) {
     const timer = controller ? setTimeout(() => controller.abort(), 4500) : null;
     try {
       const encoded = encodeURIComponent(embed.embedUrl);
+      let authToken = options.authToken || '';
+      if (!authToken && typeof localStorage !== 'undefined') {
+        try {
+          const rawSess = localStorage.getItem('rt_auth_session');
+          if (rawSess) authToken = JSON.parse(rawSess)?.token || '';
+        } catch {
+          // ignore
+        }
+      }
+      const headers = { Accept: 'application/json' };
+      if (authToken) headers.Authorization = `Bearer ${authToken}`;
       const opts = {
         method: 'GET',
-        headers: { Accept: 'application/json' },
+        headers,
         cache: 'no-store',
         ...(controller ? { signal: controller.signal } : {})
       };

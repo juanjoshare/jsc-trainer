@@ -372,8 +372,7 @@ namespace JSCTrainer.Backend
                 if (!map.TryGetValue(shareCode.Trim(), out raw)) return null;
                 Dictionary<string, object> item = raw as Dictionary<string, object>;
                 if (item == null || !JscJson.GetBool(item, "isPublic", true)) return null;
-                item["accessCount"] = JscJson.GetInt(item, "accessCount", 0) + 1;
-                WriteAtomic(_sharedFile, JscJson.Serialize(map));
+                // Read-only GET: avoid full-file disk rewrites on unauthenticated requests (prevents write-amplification DoS).
                 return item;
             }
         }

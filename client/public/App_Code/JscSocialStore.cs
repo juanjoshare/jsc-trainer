@@ -13,7 +13,7 @@ namespace JSCTrainer.Backend
         private readonly string _socialDir;
         private readonly string _profilesFile;
         private readonly string _routinesFile;
-        private static readonly object SocialLock = new object();
+        internal static readonly object SharedSocialLock = new object();
 
         private static readonly Regex HandleRegex = new Regex("^[a-z0-9_]{3,24}$", RegexOptions.Compiled);
         private static readonly HashSet<string> ReservedHandles = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -38,7 +38,7 @@ namespace JSCTrainer.Backend
             }
         }
 
-        private static void WriteAtomic(string filePath, string content)
+        internal static void WriteAtomic(string filePath, string content)
         {
             string dir = Path.GetDirectoryName(filePath);
             if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
@@ -49,9 +49,225 @@ namespace JSCTrainer.Backend
             File.WriteAllText(tmp, content, Encoding.UTF8);
             if (File.Exists(filePath))
             {
-                File.Delete(filePath);
+                try
+                {
+                    File.Replace(tmp, filePath, null);
+                    return;
+                }
+                catch
+                {
+                    File.Delete(filePath);
+                }
             }
             File.Move(tmp, filePath);
+        }
+
+        /// <summary>
+        /// Server-side sanitization of shared/community routine snapshots:
+        /// strips images & arbitrary data: attachments and drops non-http(s) links.
+        /// </summary>
+        public static void SanitizeRoutineSnapshot(Dictionary<string, object> snapshot)
+        {
+            if (snapshot == null) return;
+            snapshot.Remove("schedule");
+            snapshot.Remove("coverImage");
+            snapshot.Remove("isFavorite");
+
+            List<object> items = JscJson.GetList(snapshot, "items");
+            if (items != null)
+            {
+                SanitizeItemsList(items, 0);
+            }
+            List<object> intervals = JscJson.GetList(snapshot, "intervals");
+            if (intervals != null)
+            {
+                SanitizeItemsList(intervals, 0);
+            }
+        }
+
+        private static void SanitizeItemsList(List<object> list, int depth)
+        {
+            if (list == null || depth > 12) return;
+            for (int i = 0; i < list.Count; i++)
+            {
+                Dictionary<string, object> node = list[i] as Dictionary<string, object>;
+                if (node == null) continue;
+                string itemType = JscJson.GetString(node, "itemType", "interval");
+                if (itemType == "section")
+                {
+                    node.Remove("sourceTemplateId");
+                    node.Remove("sourceTemplateVersion");
+                    List<object> children = JscJson.GetList(node, "items");
+                    if (children != null) SanitizeItemsList(children, depth + 1);
+                }
+                else
+                {
+                    node["images"] = new List<object>();
+                    node["attachments"] = new List<object>();
+                    List<object> rawLinks = JscJson.GetList(node, "links");
+                    if (rawLinks != null)
+                    {
+                        List<object> safeLinks = new List<object>();
+                        for (int j = 0; j < rawLinks.Count && safeLinks.Count < 5; j++)
+                        {
+                            Dictionary<string, object> lnk = rawLinks[j] as Dictionary<string, object>;
+                            if (lnk == null) continue;
+                            string url = (JscJson.GetString(lnk, "url", "") ?? "").Trim();
+                            Uri parsed;
+                            if (Uri.TryCreate(url, UriKind.Absolute, out parsed) &&
+                                (string.Equals(parsed.Scheme, "http", StringComparison.OrdinalIgnoreCase) ||
+                                 string.Equals(parsed.Scheme, "https", StringComparison.OrdinalIgnoreCase)))
+                            {
+                                safeLinks.Add(lnk);
+                            }
+                        }
+                        node["links"] = safeLinks;
+                    }
+                }
+            }
+        }
+
+        /// <summary>
+        /// Complete GDPR erasure of a deleted user's social records across all social stores.
+        /// </summary>
+        public void PurgeUserSocialData(string userId)
+        {
+            if (string.IsNullOrWhiteSpace(userId)) return;
+            lock (SharedSocialLock)
+            {
+                // 1. Remove profile
+                Dictionary<string, object> profiles = LoadMap(_profilesFile);
+                if (profiles.Remove(userId))
+                {
+                    WriteAtomic(_profilesFile, JscJson.Serialize(profiles));
+                }
+
+                // 2. Remove authored community routines & strip userId from likes/reports
+                Dictionary<string, object> routines = LoadMap(_routinesFile);
+                List<string> delRoutines = new List<string>();
+                bool routinesChanged = false;
+                foreach (KeyValuePair<string, object> kv in routines)
+                {
+                    Dictionary<string, object> r = kv.Value as Dictionary<string, object>;
+                    if (r == null) continue;
+                    if (string.Equals(JscJson.GetString(r, "authorUserId", ""), userId, StringComparison.Ordinal))
+                    {
+                        delRoutines.Add(kv.Key);
+                        routinesChanged = true;
+                        continue;
+                    }
+                    if (RemoveStringFromListField(r, "likedBy", userId))
+                    {
+                        List<object> lb = JscJson.GetList(r, "likedBy");
+                        r["likesCount"] = lb != null ? lb.Count : 0;
+                        routinesChanged = true;
+                    }
+                    if (RemoveStringFromListField(r, "reportedBy", userId))
+                    {
+                        routinesChanged = true;
+                    }
+                }
+                for (int i = 0; i < delRoutines.Count; i++) routines.Remove(delRoutines[i]);
+                if (routinesChanged) WriteAtomic(_routinesFile, JscJson.Serialize(routines));
+
+                // 3. Remove friendships
+                string friendshipsFile = Path.Combine(_socialDir, "friendships.json");
+                Dictionary<string, object> friendships = LoadMap(friendshipsFile);
+                List<string> delF = new List<string>();
+                foreach (KeyValuePair<string, object> kv in friendships)
+                {
+                    Dictionary<string, object> f = kv.Value as Dictionary<string, object>;
+                    if (f == null) continue;
+                    if (JscJson.GetString(f, "requesterUserId", "") == userId || JscJson.GetString(f, "recipientUserId", "") == userId)
+                    {
+                        delF.Add(kv.Key);
+                    }
+                }
+                if (delF.Count > 0)
+                {
+                    for (int i = 0; i < delF.Count; i++) friendships.Remove(delF[i]);
+                    WriteAtomic(friendshipsFile, JscJson.Serialize(friendships));
+                }
+
+                // 4. Remove direct shares sent or received
+                string directFile = Path.Combine(_socialDir, "direct_shares.json");
+                Dictionary<string, object> direct = LoadMap(directFile);
+                List<string> delD = new List<string>();
+                foreach (KeyValuePair<string, object> kv in direct)
+                {
+                    Dictionary<string, object> d = kv.Value as Dictionary<string, object>;
+                    if (d == null) continue;
+                    if (JscJson.GetString(d, "fromUserId", "") == userId || JscJson.GetString(d, "toUserId", "") == userId)
+                    {
+                        delD.Add(kv.Key);
+                    }
+                }
+                if (delD.Count > 0)
+                {
+                    for (int i = 0; i < delD.Count; i++) direct.Remove(delD[i]);
+                    WriteAtomic(directFile, JscJson.Serialize(direct));
+                }
+
+                // 5. Remove kudos owned by or given by user
+                string kudosFile = Path.Combine(_socialDir, "kudos.json");
+                Dictionary<string, object> kudos = LoadMap(kudosFile);
+                List<string> delK = new List<string>();
+                bool kudosChanged = false;
+                string prefix = userId + ":";
+                foreach (KeyValuePair<string, object> kv in kudos)
+                {
+                    if (kv.Key.StartsWith(prefix, StringComparison.Ordinal))
+                    {
+                        delK.Add(kv.Key);
+                        kudosChanged = true;
+                        continue;
+                    }
+                    if (RemoveStringFromListField(kudos, kv.Key, userId))
+                    {
+                        kudosChanged = true;
+                    }
+                }
+                for (int i = 0; i < delK.Count; i++) kudos.Remove(delK[i]);
+                if (kudosChanged) WriteAtomic(kudosFile, JscJson.Serialize(kudos));
+
+                // 6. Remove hashed email index entry
+                string emailIdxFile = Path.Combine(_socialDir, "email_index.json");
+                Dictionary<string, object> emailIdx = LoadMap(emailIdxFile);
+                List<string> delE = new List<string>();
+                foreach (KeyValuePair<string, object> kv in emailIdx)
+                {
+                    if (string.Equals(Convert.ToString(kv.Value), userId, StringComparison.Ordinal))
+                    {
+                        delE.Add(kv.Key);
+                    }
+                }
+                if (delE.Count > 0)
+                {
+                    for (int i = 0; i < delE.Count; i++) emailIdx.Remove(delE[i]);
+                    WriteAtomic(emailIdxFile, JscJson.Serialize(emailIdx));
+                }
+            }
+        }
+
+        private static bool RemoveStringFromListField(Dictionary<string, object> container, string field, string valueToRemove)
+        {
+            List<object> raw = JscJson.GetList(container, field);
+            if (raw == null || raw.Count == 0) return false;
+            List<object> kept = new List<object>();
+            bool removed = false;
+            for (int i = 0; i < raw.Count; i++)
+            {
+                if (string.Equals(Convert.ToString(raw[i]), valueToRemove, StringComparison.Ordinal))
+                {
+                    removed = true;
+                }
+                else
+                {
+                    kept.Add(raw[i]);
+                }
+            }
+            if (removed) container[field] = kept;
+            return removed;
         }
 
         private Dictionary<string, object> LoadMap(string filePath)
@@ -175,7 +391,7 @@ namespace JSCTrainer.Backend
                 throw new ArgumentException("Authenticated user is required.");
             }
 
-            lock (SocialLock)
+            lock (SharedSocialLock)
             {
                 Dictionary<string, object> profiles = LoadMap(_profilesFile);
                 Dictionary<string, object> existing = JscJson.GetDict(profiles, user.Id);
@@ -239,7 +455,7 @@ namespace JSCTrainer.Backend
             // Ensure profile exists first
             GetOrCreateProfile(user);
 
-            lock (SocialLock)
+            lock (SharedSocialLock)
             {
                 Dictionary<string, object> profiles = LoadMap(_profilesFile);
                 Dictionary<string, object> current = JscJson.GetDict(profiles, user.Id);
@@ -310,7 +526,7 @@ namespace JSCTrainer.Backend
             Dictionary<string, object> matchedProfile = null;
             List<Dictionary<string, object>> publishedList = new List<Dictionary<string, object>>();
 
-            lock (SocialLock)
+            lock (SharedSocialLock)
             {
                 Dictionary<string, object> profiles = LoadMap(_profilesFile);
                 foreach (KeyValuePair<string, object> kv in profiles)
@@ -479,7 +695,7 @@ namespace JSCTrainer.Backend
 
             List<Dictionary<string, object>> items = new List<Dictionary<string, object>>();
 
-            lock (SocialLock)
+            lock (SharedSocialLock)
             {
                 Dictionary<string, object> profiles = LoadMap(_profilesFile);
                 Dictionary<string, object> all = LoadMap(_routinesFile);
@@ -556,7 +772,7 @@ namespace JSCTrainer.Backend
         public Dictionary<string, object> GetCommunityRoutineDetail(string communityId, string viewerUserId)
         {
             if (string.IsNullOrWhiteSpace(communityId)) return null;
-            lock (SocialLock)
+            lock (SharedSocialLock)
             {
                 Dictionary<string, object> profiles = LoadMap(_profilesFile);
                 Dictionary<string, object> all = LoadMap(_routinesFile);
@@ -571,7 +787,7 @@ namespace JSCTrainer.Backend
             List<Dictionary<string, object>> res = new List<Dictionary<string, object>>();
             if (string.IsNullOrEmpty(userId)) return res;
 
-            lock (SocialLock)
+            lock (SharedSocialLock)
             {
                 Dictionary<string, object> profiles = LoadMap(_profilesFile);
                 Dictionary<string, object> all = LoadMap(_routinesFile);
@@ -607,6 +823,9 @@ namespace JSCTrainer.Backend
                 throw new ArgumentException("Routine snapshot is required.");
             }
 
+            // Server-side sanitization prevents malicious attachments/images or javascript: links
+            SanitizeRoutineSnapshot(snapshot);
+
             string serializedSnapshot = JscJson.Serialize(snapshot);
             if (serializedSnapshot.Length > MaxSnapshotChars)
             {
@@ -640,7 +859,7 @@ namespace JSCTrainer.Backend
             // Ensure author profile exists
             GetOrCreateProfile(user);
 
-            lock (SocialLock)
+            lock (SharedSocialLock)
             {
                 Dictionary<string, object> profiles = LoadMap(_profilesFile);
                 Dictionary<string, object> all = LoadMap(_routinesFile);
@@ -712,7 +931,7 @@ namespace JSCTrainer.Backend
         {
             if (string.IsNullOrEmpty(userId)) return false;
 
-            lock (SocialLock)
+            lock (SharedSocialLock)
             {
                 Dictionary<string, object> all = LoadMap(_routinesFile);
                 string keyToRemove = null;
@@ -758,7 +977,7 @@ namespace JSCTrainer.Backend
                 throw new ArgumentException("Community routine ID is required.");
             }
 
-            lock (SocialLock)
+            lock (SharedSocialLock)
             {
                 Dictionary<string, object> all = LoadMap(_routinesFile);
                 Dictionary<string, object> r = JscJson.GetDict(all, communityId);
@@ -794,7 +1013,7 @@ namespace JSCTrainer.Backend
         public int IncrementClone(string communityId)
         {
             if (string.IsNullOrWhiteSpace(communityId)) return -1;
-            lock (SocialLock)
+            lock (SharedSocialLock)
             {
                 Dictionary<string, object> all = LoadMap(_routinesFile);
                 Dictionary<string, object> r = JscJson.GetDict(all, communityId);
@@ -811,7 +1030,7 @@ namespace JSCTrainer.Backend
         public bool ReportRoutine(string userId, string communityId)
         {
             if (string.IsNullOrEmpty(userId) || string.IsNullOrWhiteSpace(communityId)) return false;
-            lock (SocialLock)
+            lock (SharedSocialLock)
             {
                 Dictionary<string, object> all = LoadMap(_routinesFile);
                 Dictionary<string, object> r = JscJson.GetDict(all, communityId);

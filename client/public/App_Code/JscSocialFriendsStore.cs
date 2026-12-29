@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace JSCTrainer.Backend
@@ -14,7 +15,7 @@ namespace JSCTrainer.Backend
         private readonly string _friendshipsFile;
         private readonly string _directSharesFile;
         private readonly string _kudosFile;
-        private static readonly object FriendsLock = new object();
+        private readonly string _emailIndexFile;
 
         private const int MaxFriendsPerUser = 200;
         private const int MaxInboxItemsPerUser = 100;
@@ -28,6 +29,7 @@ namespace JSCTrainer.Backend
             _friendshipsFile = Path.Combine(_socialDir, "friendships.json");
             _directSharesFile = Path.Combine(_socialDir, "direct_shares.json");
             _kudosFile = Path.Combine(_socialDir, "kudos.json");
+            _emailIndexFile = Path.Combine(_socialDir, "email_index.json");
             if (!Directory.Exists(_socialDir))
             {
                 Directory.CreateDirectory(_socialDir);
@@ -36,18 +38,7 @@ namespace JSCTrainer.Backend
 
         private static void WriteAtomic(string filePath, string content)
         {
-            string dir = Path.GetDirectoryName(filePath);
-            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
-            string tmp = filePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            File.WriteAllText(tmp, content, Encoding.UTF8);
-            if (File.Exists(filePath))
-            {
-                File.Delete(filePath);
-            }
-            File.Move(tmp, filePath);
+            JscSocialStore.WriteAtomic(filePath, content);
         }
 
         private Dictionary<string, object> LoadMap(string filePath)
@@ -272,7 +263,7 @@ namespace JSCTrainer.Backend
         public Dictionary<string, object> GetFriendshipBetween(string userA, string userB)
         {
             if (string.IsNullOrEmpty(userA) || string.IsNullOrEmpty(userB) || userA == userB) return null;
-            lock (FriendsLock)
+            lock (JscSocialStore.SharedSocialLock)
             {
                 Dictionary<string, object> all = LoadMap(_friendshipsFile);
                 foreach (KeyValuePair<string, object> kv in all)
@@ -294,7 +285,7 @@ namespace JSCTrainer.Backend
         {
             HashSet<string> ids = new HashSet<string>(StringComparer.Ordinal);
             if (string.IsNullOrEmpty(userId)) return ids;
-            lock (FriendsLock)
+            lock (JscSocialStore.SharedSocialLock)
             {
                 Dictionary<string, object> all = LoadMap(_friendshipsFile);
                 foreach (KeyValuePair<string, object> kv in all)
@@ -317,7 +308,7 @@ namespace JSCTrainer.Backend
             int unreadInbox = 0;
             int friendsCount = 0;
 
-            lock (FriendsLock)
+            lock (JscSocialStore.SharedSocialLock)
             {
                 Dictionary<string, object> allF = LoadMap(_friendshipsFile);
                 foreach (KeyValuePair<string, object> kv in allF)
@@ -357,7 +348,7 @@ namespace JSCTrainer.Backend
             List<Dictionary<string, object>> incoming = new List<Dictionary<string, object>>();
             List<Dictionary<string, object>> outgoing = new List<Dictionary<string, object>>();
 
-            lock (FriendsLock)
+            lock (JscSocialStore.SharedSocialLock)
             {
                 Dictionary<string, object> profiles = LoadMap(_profilesFile);
                 Dictionary<string, object> allF = LoadMap(_friendshipsFile);
@@ -398,7 +389,7 @@ namespace JSCTrainer.Backend
             List<Dictionary<string, object>> results = new List<Dictionary<string, object>>();
             if (cleanQ.Length < 2) return results;
 
-            lock (FriendsLock)
+            lock (JscSocialStore.SharedSocialLock)
             {
                 Dictionary<string, object> profiles = LoadMap(_profilesFile);
                 Dictionary<string, object> allF = LoadMap(_friendshipsFile);
@@ -440,32 +431,76 @@ namespace JSCTrainer.Backend
             return results;
         }
 
+        private string ComputeEmailHash(string rawEmail)
+        {
+            string cleanEmail = (rawEmail ?? "").Trim().ToLowerInvariant();
+            if (string.IsNullOrEmpty(cleanEmail)) return "";
+            string secret = JscConfig.GetAuthSecret(_appDataDir);
+            using (HMACSHA256 hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret)))
+            {
+                byte[] hash = hmac.ComputeHash(Encoding.UTF8.GetBytes("email:" + cleanEmail));
+                StringBuilder sb = new StringBuilder(hash.Length * 2);
+                for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2", CultureInfo.InvariantCulture));
+                return sb.ToString();
+            }
+        }
+
+        public void IndexUserEmail(string userId, string email)
+        {
+            if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(email)) return;
+            string hash = ComputeEmailHash(email);
+            if (string.IsNullOrEmpty(hash)) return;
+            lock (JscSocialStore.SharedSocialLock)
+            {
+                Dictionary<string, object> idx = LoadMap(_emailIndexFile);
+                idx[hash] = userId;
+                WriteAtomic(_emailIndexFile, JscJson.Serialize(idx));
+            }
+        }
+
         private string FindUserIdByEmail(string email)
         {
-            string cleanEmail = (email ?? "").Trim().ToLowerInvariant();
-            if (string.IsNullOrEmpty(cleanEmail)) return null;
-            string usersDir = Path.Combine(Path.Combine(_appDataDir, "v2"), "users");
-            if (!Directory.Exists(usersDir)) return null;
-            string[] dirs = Directory.GetDirectories(usersDir);
-            for (int i = 0; i < dirs.Length; i++)
+            string hash = ComputeEmailHash(email);
+            if (string.IsNullOrEmpty(hash)) return null;
+
+            lock (JscSocialStore.SharedSocialLock)
             {
-                string uf = Path.Combine(dirs[i], "user.json");
-                if (!File.Exists(uf)) continue;
-                try
+                Dictionary<string, object> idx;
+                if (!File.Exists(_emailIndexFile))
                 {
-                    Dictionary<string, object> raw = JscJson.DeserializeObject(File.ReadAllText(uf, Encoding.UTF8));
-                    string uEmail = (JscJson.GetString(raw, "email", "") ?? "").Trim().ToLowerInvariant();
-                    if (uEmail == cleanEmail)
+                    // One-time lazy backfill from existing user records -> O(1) lookups thereafter
+                    idx = new Dictionary<string, object>();
+                    string usersDir = Path.Combine(Path.Combine(_appDataDir, "v2"), "users");
+                    if (Directory.Exists(usersDir))
                     {
-                        return JscJson.GetString(raw, "id", "");
+                        string[] dirs = Directory.GetDirectories(usersDir);
+                        for (int i = 0; i < dirs.Length; i++)
+                        {
+                            string uf = Path.Combine(dirs[i], "user.json");
+                            if (!File.Exists(uf)) continue;
+                            try
+                            {
+                                Dictionary<string, object> raw = JscJson.DeserializeObject(File.ReadAllText(uf, Encoding.UTF8));
+                                string uEmail = JscJson.GetString(raw, "email", "");
+                                string uid = JscJson.GetString(raw, "id", "");
+                                if (!string.IsNullOrWhiteSpace(uEmail) && !string.IsNullOrWhiteSpace(uid))
+                                {
+                                    idx[ComputeEmailHash(uEmail)] = uid;
+                                }
+                            }
+                            catch { }
+                        }
                     }
+                    WriteAtomic(_emailIndexFile, JscJson.Serialize(idx));
                 }
-                catch
+                else
                 {
-                    // ignore malformed user file
+                    idx = LoadMap(_emailIndexFile);
                 }
+
+                string found = JscJson.GetString(idx, hash, "");
+                return string.IsNullOrEmpty(found) ? null : found;
             }
-            return null;
         }
 
         public Dictionary<string, object> SendFriendRequest(UserRecord sender, string rawHandle, string rawEmail)
@@ -481,8 +516,9 @@ namespace JSCTrainer.Backend
             string targetUserId = null;
             string cleanHandle = (rawHandle ?? "").Trim().ToLowerInvariant();
             if (cleanHandle.StartsWith("@")) cleanHandle = cleanHandle.Substring(1);
+            bool byEmail = string.IsNullOrEmpty(cleanHandle) && !string.IsNullOrWhiteSpace(rawEmail);
 
-            if (string.IsNullOrEmpty(cleanHandle) && !string.IsNullOrWhiteSpace(rawEmail))
+            if (byEmail)
             {
                 targetUserId = FindUserIdByEmail(rawEmail);
                 if (string.IsNullOrEmpty(targetUserId))
@@ -494,7 +530,7 @@ namespace JSCTrainer.Backend
                 }
             }
 
-            lock (FriendsLock)
+            lock (JscSocialStore.SharedSocialLock)
             {
                 Dictionary<string, object> profiles = LoadMap(_profilesFile);
                 Dictionary<string, object> targetProfile = null;
@@ -530,6 +566,14 @@ namespace JSCTrainer.Backend
                 Dictionary<string, object> priv = targetProfile != null ? JscJson.GetDict(targetProfile, "privacy") : null;
                 if (priv != null && !JscJson.GetBool(priv, "allowFriendRequests", true))
                 {
+                    if (byEmail)
+                    {
+                        // Do not reveal account existence when user opted out of friend requests
+                        Dictionary<string, object> hidden = new Dictionary<string, object>();
+                        hidden["matchedAccount"] = false;
+                        hidden["status"] = "external_invite_needed";
+                        return hidden;
+                    }
                     throw new ArgumentException("This user is not accepting friend requests right now.");
                 }
 
@@ -597,7 +641,11 @@ namespace JSCTrainer.Backend
                 res["matchedAccount"] = true;
                 res["status"] = "pending_sent";
                 res["friendshipId"] = fid;
-                res["targetHandle"] = targetProfile != null ? JscJson.GetString(targetProfile, "handle", "") : "";
+                // Do not leak targetHandle when matched by email (anti-enumeration)
+                if (!byEmail)
+                {
+                    res["targetHandle"] = targetProfile != null ? JscJson.GetString(targetProfile, "handle", "") : "";
+                }
                 return res;
             }
         }
@@ -609,7 +657,7 @@ namespace JSCTrainer.Backend
                 throw new ArgumentException("Friendship ID is required.");
             }
             string dec = (decision ?? "").Trim().ToLowerInvariant();
-            lock (FriendsLock)
+            lock (JscSocialStore.SharedSocialLock)
             {
                 Dictionary<string, object> allF = LoadMap(_friendshipsFile);
                 Dictionary<string, object> f = JscJson.GetDict(allF, friendshipId);
@@ -647,7 +695,7 @@ namespace JSCTrainer.Backend
         public bool RemoveFriendship(string userId, string friendshipId)
         {
             if (string.IsNullOrEmpty(userId) || string.IsNullOrWhiteSpace(friendshipId)) return false;
-            lock (FriendsLock)
+            lock (JscSocialStore.SharedSocialLock)
             {
                 Dictionary<string, object> allF = LoadMap(_friendshipsFile);
                 Dictionary<string, object> f = JscJson.GetDict(allF, friendshipId);
@@ -672,7 +720,7 @@ namespace JSCTrainer.Backend
 
             Dictionary<string, object> profiles;
             Dictionary<string, object> kudosMap;
-            lock (FriendsLock)
+            lock (JscSocialStore.SharedSocialLock)
             {
                 profiles = LoadMap(_profilesFile);
                 kudosMap = LoadMap(_kudosFile);
@@ -687,7 +735,8 @@ namespace JSCTrainer.Backend
                 bool isMe = uid == viewerUserId;
                 Dictionary<string, object> p = JscJson.GetDict(profiles, uid);
                 Dictionary<string, object> priv = p != null ? JscJson.GetDict(p, "privacy") : null;
-                if (!isMe && priv != null && !JscJson.GetBool(priv, "showStatsToFriends", true))
+                // Fail-closed: if a friend's profile cannot be verified, do not leak their sessions
+                if (!isMe && (p == null || (priv != null && !JscJson.GetBool(priv, "showStatsToFriends", true))))
                 {
                     continue;
                 }
@@ -757,7 +806,7 @@ namespace JSCTrainer.Backend
             }
 
             string kudosKey = ownerUserId + ":" + sessionId;
-            lock (FriendsLock)
+            lock (JscSocialStore.SharedSocialLock)
             {
                 Dictionary<string, object> map = LoadMap(_kudosFile);
                 List<string> list = ReadStringList(map, kudosKey);
@@ -792,7 +841,7 @@ namespace JSCTrainer.Backend
             participantIds.Add(viewerUserId);
 
             Dictionary<string, object> profiles;
-            lock (FriendsLock)
+            lock (JscSocialStore.SharedSocialLock)
             {
                 profiles = LoadMap(_profilesFile);
             }
@@ -804,7 +853,8 @@ namespace JSCTrainer.Backend
                 bool isMe = uid == viewerUserId;
                 Dictionary<string, object> p = JscJson.GetDict(profiles, uid);
                 Dictionary<string, object> priv = p != null ? JscJson.GetDict(p, "privacy") : null;
-                if (!isMe && priv != null && !JscJson.GetBool(priv, "showStatsToFriends", true))
+                // Fail-closed: if a friend's profile cannot be verified, do not leak their sessions
+                if (!isMe && (p == null || (priv != null && !JscJson.GetBool(priv, "showStatsToFriends", true))))
                 {
                     continue;
                 }
@@ -857,6 +907,9 @@ namespace JSCTrainer.Backend
             {
                 throw new ArgumentException("Routine snapshot is required.");
             }
+            // Server-side sanitization strips images/attachments and unsafe link schemes
+            JscSocialStore.SanitizeRoutineSnapshot(snapshot);
+
             string serialized = JscJson.Serialize(snapshot);
             if (serialized.Length > MaxDirectSnapshotChars)
             {
@@ -868,7 +921,7 @@ namespace JSCTrainer.Backend
             string message = (JscJson.GetString(req, "message", "") ?? "").Trim();
             if (message.Length > 200) message = message.Substring(0, 200);
 
-            lock (FriendsLock)
+            lock (JscSocialStore.SharedSocialLock)
             {
                 Dictionary<string, object> all = LoadMap(_directSharesFile);
                 string shareId = "dm_" + Guid.NewGuid().ToString("N").Substring(0, 12);
@@ -930,7 +983,7 @@ namespace JSCTrainer.Backend
         public List<Dictionary<string, object>> GetInbox(string userId)
         {
             List<Dictionary<string, object>> list = new List<Dictionary<string, object>>();
-            lock (FriendsLock)
+            lock (JscSocialStore.SharedSocialLock)
             {
                 Dictionary<string, object> profiles = LoadMap(_profilesFile);
                 Dictionary<string, object> all = LoadMap(_directSharesFile);
@@ -972,7 +1025,7 @@ namespace JSCTrainer.Backend
         public Dictionary<string, object> GetDirectShareDetail(string userId, string shareId)
         {
             if (string.IsNullOrEmpty(userId) || string.IsNullOrWhiteSpace(shareId)) return null;
-            lock (FriendsLock)
+            lock (JscSocialStore.SharedSocialLock)
             {
                 Dictionary<string, object> all = LoadMap(_directSharesFile);
                 Dictionary<string, object> d = JscJson.GetDict(all, shareId);
@@ -993,7 +1046,7 @@ namespace JSCTrainer.Backend
             {
                 throw new ArgumentException("Invalid inbox status.");
             }
-            lock (FriendsLock)
+            lock (JscSocialStore.SharedSocialLock)
             {
                 Dictionary<string, object> all = LoadMap(_directSharesFile);
                 Dictionary<string, object> d = JscJson.GetDict(all, shareId);

@@ -326,7 +326,10 @@ public class EmbeddedWebViewPlugin extends Plugin {
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
         settings.setSupportMultipleWindows(false);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setGeolocationEnabled(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         String defaultUa = settings.getUserAgentString();
         if (defaultUa != null && defaultUa.contains("; wv")) {
             settings.setUserAgentString(defaultUa.replace("; wv", ""));
@@ -334,7 +337,7 @@ public class EmbeddedWebViewPlugin extends Plugin {
 
         CookieManager cookieManager = CookieManager.getInstance();
         cookieManager.setAcceptCookie(true);
-        cookieManager.setAcceptThirdPartyCookies(webView, true);
+        cookieManager.setAcceptThirdPartyCookies(webView, false);
 
         webView.setWebViewClient(new WebViewClient() {
             @Override
@@ -345,7 +348,8 @@ public class EmbeddedWebViewPlugin extends Plugin {
                 if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
                     return false; // Stay inside the embedded WebView
                 }
-                if ("mailto".equalsIgnoreCase(scheme) || "tel".equalsIgnoreCase(scheme) || "intent".equalsIgnoreCase(scheme)) {
+                // Security best practice: block intent:// redirection from untrusted web pages; allow only mailto/tel
+                if ("mailto".equalsIgnoreCase(scheme) || "tel".equalsIgnoreCase(scheme)) {
                     try {
                         activity.startActivity(new Intent(Intent.ACTION_VIEW, uri));
                     } catch (Exception ignored) {

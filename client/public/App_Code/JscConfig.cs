@@ -56,6 +56,18 @@ namespace JSCTrainer.Backend
             return SplitCsv(raw);
         }
 
+        public static string[] GetTrustedProxyIps()
+        {
+            string raw = GetSetting("TrustedProxyIps", "127.0.0.1,::1");
+            return SplitCsv(raw);
+        }
+
+        public static bool TrustPrivateNetworkProxies()
+        {
+            string raw = GetSetting("TrustPrivateNetworkProxies", "true");
+            return string.Equals(raw, "true", StringComparison.OrdinalIgnoreCase);
+        }
+
         public static int GetSessionTtlSeconds()
         {
             int val;
