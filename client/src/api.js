@@ -658,6 +658,22 @@ export async function getRoutine(id) {
     if (!libRoutine) throw new Error('Library routine not found.');
     return normalizeRoutine(libRoutine);
   }
+  if (typeof id === 'string' && id.startsWith('com:')) {
+    const comId = id.slice(4);
+    const token = getAuthToken();
+    const res = await fetch(`/api/community.ashx?action=detail&id=${encodeURIComponent(comId)}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.routine?.snapshot) {
+      throw new Error(data?.message || 'Community routine not found.');
+    }
+    return normalizeRoutine({
+      ...data.routine.snapshot,
+      id: `com:${comId}`,
+      name: data.routine.title || data.routine.snapshot.name
+    });
+  }
   const routines = await getRoutines();
   const routine = routines.find((r) => r.id === id);
   if (!routine) throw new Error('Routine not found.');

@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   LIBRARY_CATEGORIES,
   LIBRARY_DISCIPLINES,
@@ -11,6 +11,7 @@ import { useConfig } from '../contexts/ConfigContext';
 import { getRoutineStats, flattenRoutineItems } from '../utils/routineCalculations';
 import { getIntervalToolBadges } from '../utils/intervalTools';
 import { resolveUniqueRoutineName } from '../utils/routineTransfer';
+import CommunityLibraryTab from '../components/CommunityLibraryTab';
 import AdBanner from '../components/AdBanner';
 import Modal from '../components/Modal';
 import {
@@ -65,6 +66,11 @@ function getRoutineToolSummary(routine) {
 export default function Library({ showToast }) {
   const { t, config } = useConfig();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeLibTab = searchParams.get('tab') === 'community' ? 'community' : 'official';
+  const setActiveLibTab = (nextTab) => {
+    setSearchParams(nextTab === 'community' ? { tab: 'community' } : {}, { replace: true });
+  };
 
   const [search, setSearch] = useState('');
   const [discipline, setDiscipline] = useState(() => config?.focusProfile || 'all');
@@ -156,11 +162,37 @@ export default function Library({ showToast }) {
             <span>{t('Lib.Title') || 'Routine Library'}</span>
           </h1>
           <p className="page-subtitle">
-            {t('Lib.Subtitle') || 'Curated interval workouts ready to run or customize in your library'}
+            {activeLibTab === 'community'
+              ? (t('Community.Subtitle') || 'Discover, try, and clone routines shared by JSCTrainer creators')
+              : (t('Lib.Subtitle') || 'Curated interval workouts ready to run or customize in your library')}
           </p>
+        </div>
+        <div style={{ display: 'flex', gap: 6 }} role="tablist" aria-label={t('Lib.Title') || 'Library'}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeLibTab === 'official'}
+            className={`period-pill ${activeLibTab === 'official' ? 'active' : ''}`}
+            onClick={() => setActiveLibTab('official')}
+          >
+            📚 {t('Lib.TabOfficial') || 'Official'}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeLibTab === 'community'}
+            className={`period-pill ${activeLibTab === 'community' ? 'active' : ''}`}
+            onClick={() => setActiveLibTab('community')}
+          >
+            🌍 {t('Lib.TabCommunity') || 'Community'}
+          </button>
         </div>
       </div>
 
+      {activeLibTab === 'community' ? (
+        <CommunityLibraryTab showToast={showToast} initialDiscipline={config?.focusProfile || 'all'} />
+      ) : (
+      <>
       {/* Discipline Switcher (Fitness / Music / Mobility & Focus) */}
       <div className="library-discipline-bar" role="tablist" aria-label={t('Focus.ActiveLabel') || 'Focus'}>
         {LIBRARY_DISCIPLINES.map((disc) => (
@@ -369,6 +401,8 @@ export default function Library({ showToast }) {
             </div>
           </div>
         </Modal>
+      )}
+      </>
       )}
       <AdBanner placement="library" />
     </div>

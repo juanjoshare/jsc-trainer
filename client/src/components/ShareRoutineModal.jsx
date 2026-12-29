@@ -3,6 +3,12 @@ import { getAuthToken } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
 import { generateQrSvgString } from '../utils/qrCodeSvg';
 import { buildRoutineExportPackage, downloadTextFile } from '../utils/routineTransfer';
+import { sanitizeRoutineForCommunity, inferDisciplineFromRoutine } from '../utils/socialCommunity';
+import {
+  getMySocialProfile,
+  publishRoutineToCommunity,
+  unpublishRoutineFromCommunity
+} from '../services/socialApi';
 import Modal from './Modal';
 import { DownloadIcon, ImageIcon, CheckIcon, CopyIcon } from './Icons';
 
@@ -31,6 +37,46 @@ export default function ShareRoutineModal({ routine, onClose, showToast }) {
   const [shareUrl, setShareUrl] = useState('');
   const [creatingLink, setCreatingLink] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [communityDiscipline, setCommunityDiscipline] = useState(() => inferDisciplineFromRoutine(routine));
+  const [isPublished, setIsPublished] = useState(false);
+  const [publishing, setPublishing] = useState(false);
+
+  useEffect(() => {
+    if (!getAuthToken() || !routine?.id) return;
+    getMySocialProfile()
+      .then((data) => {
+        const ids = Array.isArray(data?.publishedRoutineIds) ? data.publishedRoutineIds : [];
+        setIsPublished(ids.includes(routine.id));
+      })
+      .catch(() => {});
+  }, [routine?.id]);
+
+  const handlePublishCommunity = async () => {
+    setPublishing(true);
+    try {
+      const payload = sanitizeRoutineForCommunity(routine, { discipline: communityDiscipline });
+      await publishRoutineToCommunity(payload);
+      setIsPublished(true);
+      if (showToast) showToast(t('Community.PublishedSuccess') || 'Routine published to Community!', 'success');
+    } catch (err) {
+      if (showToast) showToast(err.message || 'Could not publish routine.', 'error');
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handleUnpublishCommunity = async () => {
+    setPublishing(true);
+    try {
+      await unpublishRoutineFromCommunity({ sourceRoutineId: routine.id });
+      setIsPublished(false);
+      if (showToast) showToast(t('Community.UnpublishedSuccess') || 'Routine removed from Community.', 'success');
+    } catch (err) {
+      if (showToast) showToast(err.message || 'Could not unpublish routine.', 'error');
+    } finally {
+      setPublishing(false);
+    }
+  };
 
   useEffect(() => {
     let active = true;
@@ -185,6 +231,66 @@ export default function ShareRoutineModal({ routine, onClose, showToast }) {
             {t('Share.QrTooLong') || 'Use JSON export or short online link for large routines with embedded images.'}
           </p>
         )}
+
+        {/* Publish to Community Section */}
+        <div
+          style={{
+            marginTop: 18,
+            paddingTop: 16,
+            borderTop: '1px solid var(--border)',
+            textAlign: 'left'
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+            <strong style={{ fontSize: '.92rem' }}>
+              🌍 {t('Community.PublishTitle') || 'Publish to Community Library'}
+            </strong>
+            {isPublished && (
+              <span className="section-level-badge" style={{ color: '#10b981' }}>
+                ✓ {t('Community.PublishedBadge') || 'Published'}
+              </span>
+            )}
+          </div>
+          <p style={{ fontSize: '.78rem', color: 'var(--text-3)', margin: '0 0 10px', lineHeight: 1.4 }}>
+            {t('Community.PublishHint') ||
+              'Share a clean public copy (without your private schedule or personal images) so others can discover and clone it.'}
+          </p>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <select
+              aria-label={t('Focus.ActiveLabel') || 'Discipline'}
+              className="form-select"
+              style={{ flex: '1 1 150px', fontSize: '.84rem' }}
+              value={communityDiscipline}
+              onChange={(e) => setCommunityDiscipline(e.target.value)}
+            >
+              <option value="fitness">⚡ {t('Focus.Fitness') || 'Fitness & HIIT'}</option>
+              <option value="music">🎸 {t('Focus.Music') || 'Music & Guitar'}</option>
+              <option value="focus">🌬️ {t('Focus.MobilityFocus') || 'Mobility & Focus'}</option>
+            </select>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              disabled={publishing}
+              onClick={handlePublishCommunity}
+            >
+              {publishing
+                ? '...'
+                : isPublished
+                ? (t('Community.UpdatePublishedBtn') || 'Update in Community')
+                : (t('Community.PublishBtn') || 'Publish to Community')}
+            </button>
+            {isPublished && (
+              <button
+                type="button"
+                className="btn btn-ghost btn-sm"
+                disabled={publishing}
+                onClick={handleUnpublishCommunity}
+              >
+                {t('Community.UnpublishBtn') || 'Unpublish'}
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     </Modal>
   );

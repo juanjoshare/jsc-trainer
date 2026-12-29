@@ -7,6 +7,7 @@ import ManageRoutines from './pages/ManageRoutines';
 import PlayToday from './pages/PlayToday';
 import Playback from './pages/Playback';
 import Stopwatch from './pages/Stopwatch';
+import Profile from './pages/Profile';
 import Config from './pages/Config';
 import Tracking from './pages/Tracking';
 import Help from './pages/Help';
@@ -280,6 +281,10 @@ export default function App() {
                       </div>
                     )}
                   </div>
+                  <Link to="/profile" className="nav-account-menu-item" role="menuitem">
+                    <ShieldIcon size={16} />
+                    <span>{t('Profile.MenuLink') || 'My Profile & @handle'}</span>
+                  </Link>
                   <Link to="/create" className="nav-account-menu-item" role="menuitem">
                     <PlusIcon size={16} />
                     <span>{t('Home.CreateRoutine')}</span>
@@ -365,6 +370,8 @@ export default function App() {
           <Route path="/play-today" element={<PlayToday />} />
           <Route path="/playback/:id" element={<Playback />} />
           <Route path="/stopwatch" element={<Stopwatch showToast={showToast} />} />
+          <Route path="/profile" element={<Profile showToast={showToast} />} />
+          <Route path="/profile/:handle" element={<Profile showToast={showToast} />} />
           <Route path="/tracking" element={<Tracking showToast={showToast} />} />
           <Route path="/config" element={<Config showToast={showToast} />} />
           <Route path="/help" element={<Help />} />

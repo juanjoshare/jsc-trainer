@@ -15,6 +15,8 @@ import {
   getActivityEmoji
 } from '../utils/stopwatchEngine';
 import { computeSessionCelebration } from '../utils/sessionProgression';
+import { buildAchievementCardModel } from '../utils/socialCommunity';
+import { shareOrDownloadAchievementCard } from '../utils/achievementCardCanvas';
 import { playIntervalChange, playComplete, playCountdownTick } from '../sounds';
 import { requestWakeLock, releaseWakeLock } from '../utils/wakeLockAndMedia';
 import { adsService } from '../services/adsService';
@@ -90,6 +92,7 @@ export default function Stopwatch({ showToast }) {
   const [sessionNotes, setSessionNotes] = useState('');
   const [notesSaved, setNotesSaved] = useState(false);
   const [celebration, setCelebration] = useState(null);
+  const [sharingCard, setSharingCard] = useState(false);
 
   const isRunning = swState.status === STOPWATCH_STATUS.RUNNING;
   const isPaused = swState.status === STOPWATCH_STATUS.PAUSED;
@@ -426,6 +429,33 @@ export default function Stopwatch({ showToast }) {
           </div>
 
           <div className="complete-actions">
+            <button
+              type="button"
+              className="btn btn-glow btn-lg"
+              disabled={sharingCard}
+              onClick={async () => {
+                setSharingCard(true);
+                try {
+                  const cardModel = buildAchievementCardModel({
+                    title: displayName,
+                    durationSec: finalSec,
+                    streakDays: celebration?.currentStreak || 0,
+                    weekSessions: celebration?.weekSessions || 0,
+                    weekGoal: celebration?.weeklySessionGoal || 3,
+                    lapsCount: swState.laps.length,
+                    isStopwatch: true,
+                    lang: config?.language || 'en'
+                  });
+                  await shareOrDownloadAchievementCard(cardModel, { theme: config?.theme || 'obsidian' });
+                } catch {
+                  // ignore
+                } finally {
+                  setSharingCard(false);
+                }
+              }}
+            >
+              <span>📸 {sharingCard ? '...' : (t('Achievement.ShareBtn') || 'Share Achievement')}</span>
+            </button>
             <button type="button" className="btn btn-primary btn-lg" onClick={handleReset}>
               <RotateCcwIcon size={17} />
               <span>{t('Stopwatch.NewSession') || 'New Stopwatch'}</span>

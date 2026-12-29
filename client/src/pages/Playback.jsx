@@ -9,6 +9,8 @@ import {
   applyBpmUpdatesToRoutineItems,
   computeSessionCelebration
 } from '../utils/sessionProgression';
+import { buildAchievementCardModel } from '../utils/socialCommunity';
+import { shareOrDownloadAchievementCard } from '../utils/achievementCardCanvas';
 import {
   TOOL_TYPES,
   getActiveMetronomeTool,
@@ -174,6 +176,7 @@ export default function Playback() {
   const [bpmSaving, setBpmSaving] = useState(false);
   const [bpmSavedToRoutine, setBpmSavedToRoutine] = useState(false);
   const [bpmSaveError, setBpmSaveError] = useState('');
+  const [sharingCard, setSharingCard] = useState(false);
 
   const flashTimerRef = useRef(null);
   const tickerRef = useRef(null);
@@ -1671,6 +1674,35 @@ export default function Playback() {
           </div>
 
           <div className="complete-actions">
+            <button
+              type="button"
+              className="btn btn-glow btn-lg"
+              disabled={sharingCard}
+              onClick={async () => {
+                setSharingCard(true);
+                try {
+                  const cardModel = buildAchievementCardModel({
+                    title: routine.name,
+                    durationSec: realElapsedSec,
+                    overtimeSec: Math.round((timerState.overtimeTotalMs || 0) / 1000),
+                    streakDays: cel?.currentStreak || 0,
+                    weekSessions: cel?.weekSessions || 0,
+                    weekGoal: cel?.weeklySessionGoal || 3,
+                    maxBpm,
+                    totalReps,
+                    badgeText: peakBannerText || '',
+                    lang: config?.language || 'en'
+                  });
+                  await shareOrDownloadAchievementCard(cardModel, { theme: config?.theme || 'obsidian' });
+                } catch {
+                  // ignore share errors
+                } finally {
+                  setSharingCard(false);
+                }
+              }}
+            >
+              <span>📸 {sharingCard ? '...' : (t('Achievement.ShareBtn') || 'Share Achievement')}</span>
+            </button>
             <button type="button" className="btn btn-primary btn-lg" onClick={handleRestartRoutine}>
               🔁 {t('Playback.Repeat') || 'Do it Again'}
             </button>

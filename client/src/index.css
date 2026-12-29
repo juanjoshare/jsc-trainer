@@ -947,6 +947,38 @@ textarea:focus-visible,
   display: inline-flex; align-items: center; justify-content: center;
 }
 
+/* Social Community Author & Like Controls */
+.community-author-link {
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: .8rem; font-weight: 600; color: var(--primary-text);
+  text-decoration: none;
+}
+.community-author-link:hover { text-decoration: underline; }
+.community-author-avatar {
+  width: 22px; height: 22px; border-radius: 50%; object-fit: cover;
+  border: 1px solid var(--border-hover);
+}
+.community-author-avatar-fallback {
+  width: 22px; height: 22px; border-radius: 50%;
+  background: var(--primary-dim); color: var(--primary-text);
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: .7rem; font-weight: 800;
+}
+.community-like-btn {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 4px 9px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  color: var(--text-2); font-size: .78rem; font-weight: 600;
+  font-family: var(--font); cursor: pointer;
+  transition: border-color .15s ease, transform .12s ease, background .15s ease;
+}
+.community-like-btn:hover { border-color: var(--border-hover); transform: translateY(-1px); }
+.community-like-btn.liked {
+  border-color: rgba(244, 63, 94, 0.45);
+  background: rgba(244, 63, 94, 0.14);
+  color: var(--text);
+}
+
 /* ═══ TOAST ══════════════════════════════════════════ */
 .toast-container {
   position: fixed; bottom: 28px; left: 50%; transform: translateX(-50%) translateY(80px);
