@@ -1,5 +1,12 @@
 {
   "skills": {
+    "api-security-best-practices": {
+      "commit": "2f22ed214e52241dd3a8acfec4ee59bbc3bbc9b1",
+      "computedHash": "5c256257870100f06e6e9f43eaa8990c1ab5b46c7cd117e0cbbe6a8dba87f41f",
+      "skillPath": "skills/api-security-best-practices/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    },
     "hooked-ux": {
       "commit": "272b3c1a32c0981ceaf47143c2854b5a81e0dd27",
       "computedHash": "9c1d15fd1bdbb020c591feb4d5c6d079a6f3e5bb0a52e02e33bfa87ad320ba12",
@@ -47,6 +54,34 @@
       "computedHash": "d995183dd20c1685f8eda5bc6a9f537846354589026d64bc3aac80c2e7e8ce6b",
       "skillPath": "refactoring-ui/SKILL.md",
       "source": "wondelai/skills",
+      "sourceType": "github"
+    },
+    "security-and-hardening": {
+      "commit": "702dac3bb2282d8c88c003acb15070e21331cd08",
+      "computedHash": "c63bd277409dea8d7fc37112a5f0b7dd8883441966a95c1a1888ab10fc1c46b7",
+      "skillPath": "skills/security-and-hardening/SKILL.md",
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
+    },
+    "security-best-practices": {
+      "commit": "49f948faa9258a0c61caceaf225e179651397431",
+      "computedHash": "f3a018deca655724357a5576d36026b78f174a97094d42d3ef5f7ff08c9c1f27",
+      "skillPath": "skills/.curated/security-best-practices/SKILL.md",
+      "source": "openai/skills",
+      "sourceType": "github"
+    },
+    "security-review": {
+      "commit": "6bc9c0e69772c3511c424a063e78f396566927dd",
+      "computedHash": "4af8c6b37142b46cbbca40d5f5e6c505699b8785486a7306faf1b79dcce7ff47",
+      "skillPath": "skills/security-review/SKILL.md",
+      "source": "getsentry/skills",
+      "sourceType": "github"
+    },
+    "security-threat-model": {
+      "commit": "49f948faa9258a0c61caceaf225e179651397431",
+      "computedHash": "6d66f27a8e4353f49264547acf4e541efd835f2e3a2d91f5a43e2104be5bd65e",
+      "skillPath": "skills/.curated/security-threat-model/SKILL.md",
+      "source": "openai/skills",
       "sourceType": "github"
     },
     "ux-heuristics": {
