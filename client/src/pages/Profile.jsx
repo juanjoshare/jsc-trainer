@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import { useParams, Link, useNavigate } from 'react-router-dom';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import { useParams, useSearchParams, Link, useNavigate } from 'react-router-dom';
 import { useConfig } from '../contexts/ConfigContext';
 import { useAuth } from '../contexts/AuthContext';
 import {
@@ -8,7 +8,12 @@ import {
   updateMySocialProfile,
   unpublishRoutineFromCommunity
 } from '../services/socialApi';
+import {
+  sendFriendRequest,
+  respondFriendRequest
+} from '../services/friendsApi';
 import { validateSocialHandle } from '../utils/socialCommunity';
+import { computeAchievementBadges } from '../utils/socialFriends';
 import { formatDuration } from '../utils/routineCalculations';
 import {
   PlayIcon,
@@ -22,7 +27,9 @@ import {
 
 export default function Profile({ showToast }) {
   const { handle: routeHandle } = useParams();
-  const { t } = useConfig();
+  const [searchParams] = useSearchParams();
+  const isInviteLanding = searchParams.get('invite') === '1';
+  const { t, config } = useConfig();
   const { user } = useAuth();
   const navigate = useNavigate();
 
@@ -32,6 +39,9 @@ export default function Profile({ showToast }) {
   const [profile, setProfile] = useState(null);
   const [publishedRoutines, setPublishedRoutines] = useState([]);
   const [stats, setStats] = useState(null);
+  const [friendshipStatus, setFriendshipStatus] = useState('none');
+  const [friendshipId, setFriendshipId] = useState('');
+  const [friendBusy, setFriendBusy] = useState(false);
 
   // Edit form state (when viewing own profile)
   const [handleInput, setHandleInput] = useState('');
@@ -53,7 +63,9 @@ export default function Profile({ showToast }) {
         setProfile(p);
         setIsMe(true);
         setPublishedRoutines(Array.isArray(data.publishedRoutines) ? data.publishedRoutines : []);
-        setStats(null);
+        setStats(data.stats || null);
+        setFriendshipStatus('none');
+        setFriendshipId('');
         setHandleInput(p?.handle || '');
         setBioInput(p?.bio || '');
         setFocusInput(p?.focusProfile || 'all');
@@ -67,6 +79,8 @@ export default function Profile({ showToast }) {
         setIsMe(Boolean(data.isMe));
         setPublishedRoutines(Array.isArray(data.routines) ? data.routines : []);
         setStats(data.stats || null);
+        setFriendshipStatus(data.friendshipStatus || 'none');
+        setFriendshipId(data.friendshipId || '');
         if (data.isMe && p) {
           setHandleInput(p.handle || '');
           setBioInput(p.bio || '');
@@ -134,6 +148,57 @@ export default function Profile({ showToast }) {
     }
   };
 
+  const handleSendFriendReq = async () => {
+    if (!profile?.handle) return;
+    setFriendBusy(true);
+    try {
+      const res = await sendFriendRequest({ handle: profile.handle });
+      setFriendshipStatus(res.status === 'accepted' ? 'accepted' : 'pending_sent');
+      if (res.friendshipId) setFriendshipId(res.friendshipId);
+      if (showToast) {
+        showToast(
+          res.status === 'accepted'
+            ? (t('Social.RequestAccepted') || 'You are now friends!')
+            : (t('Social.RequestSent') || 'Friend request sent!'),
+          'success'
+        );
+      }
+      if (res.status === 'accepted') loadProfile();
+    } catch (err) {
+      if (showToast) showToast(err.message, 'error');
+    } finally {
+      setFriendBusy(false);
+    }
+  };
+
+  const handleRespondFriendReq = async (decision) => {
+    if (!friendshipId) return;
+    setFriendBusy(true);
+    try {
+      await respondFriendRequest(friendshipId, decision);
+      setFriendshipStatus(decision === 'accept' ? 'accepted' : 'none');
+      if (showToast) {
+        showToast(
+          decision === 'accept'
+            ? (t('Social.RequestAccepted') || 'Friend request accepted!')
+            : (t('Social.RequestDeclined') || 'Request declined.'),
+          'success'
+        );
+      }
+      loadProfile();
+    } catch (err) {
+      if (showToast) showToast(err.message, 'error');
+    } finally {
+      setFriendBusy(false);
+    }
+  };
+
+  const badges = useMemo(
+    () => computeAchievementBadges(stats, config?.language || 'en'),
+    [stats, config?.language]
+  );
+  const locale = config?.language === 'es' ? 'es-ES' : 'en-US';
+
   if (loading) {
     return (
       <div className="page-container" style={{ maxWidth: 820 }}>
@@ -177,24 +242,155 @@ export default function Profile({ showToast }) {
           </div>
         </div>
 
-        <Link to="/library?tab=community" className="btn btn-ghost btn-sm">
-          <ArrowLeftIcon size={15} />
-          <span>{t('Lib.TabCommunity') || 'Community'}</span>
-        </Link>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+          {!isMe && (
+            <>
+              {friendshipStatus === 'accepted' ? (
+                <span className="section-level-badge" style={{ color: '#10b981', padding: '6px 12px', fontSize: '.82rem' }}>
+                  ✓ {t('Social.FriendsBadge') || 'Friends'}
+                </span>
+              ) : friendshipStatus === 'pending_sent' ? (
+                <span className="section-level-badge" style={{ padding: '6px 12px', fontSize: '.82rem' }}>
+                  ⏳ {t('Social.PendingBadge') || 'Request Pending'}
+                </span>
+              ) : friendshipStatus === 'pending_received' ? (
+                <>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={friendBusy}
+                    onClick={() => handleRespondFriendReq('accept')}
+                  >
+                    ✓ {t('Social.AcceptBtn') || 'Accept'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={friendBusy}
+                    onClick={() => handleRespondFriendReq('decline')}
+                  >
+                    {t('Social.DeclineBtn') || 'Decline'}
+                  </button>
+                </>
+              ) : profile.privacy?.allowFriendRequests !== false ? (
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={friendBusy}
+                  onClick={handleSendFriendReq}
+                >
+                  + {t('Social.AddFriendBtn') || 'Add Friend'}
+                </button>
+              ) : null}
+            </>
+          )}
+          <Link to="/social" className="btn btn-ghost btn-sm">
+            <span>👥 {t('Social.ShortNav') || 'Social'}</span>
+          </Link>
+          <Link to="/library?tab=community" className="btn btn-ghost btn-sm">
+            <ArrowLeftIcon size={15} />
+            <span>{t('Lib.TabCommunity') || 'Community'}</span>
+          </Link>
+        </div>
       </div>
 
-      {/* Public Stats (only when creator opted-in or viewing own public profile) */}
-      {stats && (
-        <div className="stats-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)', marginBottom: 18 }}>
-          <div className="stat-card" style={{ padding: 14 }}>
-            <div className="stat-value" style={{ fontSize: '1.4rem' }}>{stats.totalSessions}</div>
-            <div className="stat-label">{t('Tracking.TotalSessions')}</div>
+      {/* Invite Landing Banner (from WhatsApp / Email invite link ?invite=1) */}
+      {isInviteLanding && !isMe && friendshipStatus === 'none' && profile.privacy?.allowFriendRequests !== false && (
+        <div
+          className="card"
+          style={{
+            marginBottom: 18,
+            background: 'linear-gradient(135deg, var(--primary-dim), rgba(16, 185, 129, 0.08))',
+            borderColor: 'var(--primary)',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 12,
+            flexWrap: 'wrap'
+          }}
+        >
+          <div>
+            <strong style={{ fontSize: '.96rem', display: 'block', marginBottom: 2 }}>
+              🎉 {t('Profile.InviteBannerTitle', { name: profile.displayName || `@${profile.handle}` }) || `${profile.displayName || `@${profile.handle}`} invited you to connect!`}
+            </strong>
+            <span style={{ fontSize: '.83rem', color: 'var(--text-2)' }}>
+              {t('Profile.InviteBannerDesc') || 'Send a friend request to share routines, cheer sessions, and compete on weekly streaks.'}
+            </span>
           </div>
-          <div className="stat-card" style={{ padding: 14 }}>
-            <div className="stat-value" style={{ fontSize: '1.4rem' }}>{stats.totalMinutes}m</div>
-            <div className="stat-label">{t('Tracking.TotalTime')}</div>
-          </div>
+          <button type="button" className="btn btn-glow btn-sm" disabled={friendBusy} onClick={handleSendFriendReq}>
+            ✓ {t('Social.AddFriendBtn') || 'Add Friend'}
+          </button>
         </div>
+      )}
+
+      {/* Detailed Stats, Achievement Badges & Recent Sessions */}
+      {stats && (
+        <>
+          <div className="stats-grid" style={{ marginBottom: 18 }}>
+            <div className="stat-card" style={{ padding: 14 }}>
+              <div className="stat-value" style={{ fontSize: '1.35rem' }}>🔥 {stats.currentStreak || 0}d</div>
+              <div className="stat-label">{t('Tracking.Streak')}</div>
+            </div>
+            <div className="stat-card" style={{ padding: 14 }}>
+              <div className="stat-value" style={{ fontSize: '1.35rem' }}>{stats.weekMinutes || 0}m</div>
+              <div className="stat-label">{t('Social.ThisWeekMinutes') || 'This Week'}</div>
+            </div>
+            <div className="stat-card" style={{ padding: 14 }}>
+              <div className="stat-value" style={{ fontSize: '1.35rem' }}>{stats.totalSessions || 0}</div>
+              <div className="stat-label">{t('Tracking.TotalSessions')}</div>
+            </div>
+            <div className="stat-card" style={{ padding: 14 }}>
+              <div className="stat-value" style={{ fontSize: '1.35rem' }}>
+                {stats.bestBpm > 0 ? `${stats.bestBpm} BPM` : `${stats.totalMinutes || 0}m`}
+              </div>
+              <div className="stat-label">
+                {stats.bestBpm > 0 ? (t('Tracking.BestBpm') || 'Best BPM') : t('Tracking.TotalTime')}
+              </div>
+            </div>
+          </div>
+
+          {badges.length > 0 && (
+            <div className="card" style={{ marginBottom: 18 }}>
+              <h2 style={{ fontSize: '1.02rem', marginBottom: 12 }}>
+                🏅 {t('Profile.AchievementsTitle') || 'Achievements'} ({badges.filter((b) => b.unlocked).length}/{badges.length})
+              </h2>
+              <div className="achievement-badges-grid">
+                {badges.map((b) => (
+                  <div key={b.id} className={`achievement-badge-card${b.unlocked ? ' unlocked' : ' locked'}`}>
+                    <span style={{ fontSize: '1.4rem' }} aria-hidden="true">{b.icon}</span>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 700, fontSize: '.85rem', color: b.unlocked ? 'var(--text)' : 'var(--text-3)' }}>
+                        {b.title}
+                      </div>
+                      <div style={{ fontSize: '.74rem', color: 'var(--text-3)' }}>{b.desc}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {Array.isArray(stats.recentSessions) && stats.recentSessions.length > 0 && !isMe && (
+            <div className="card" style={{ marginBottom: 18 }}>
+              <h2 style={{ fontSize: '1.02rem', marginBottom: 10 }}>
+                ⚡ {t('Profile.RecentSessions') || 'Recent Activity'}
+              </h2>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {stats.recentSessions.map((s) => (
+                  <div key={s.id} className="routine-row" style={{ padding: '9px 12px' }}>
+                    <div className="routine-row-info">
+                      <div style={{ fontWeight: 600, fontSize: '.88rem' }}>{s.routineName}</div>
+                      <div style={{ fontSize: '.76rem', color: 'var(--text-3)' }}>
+                        {new Date(s.completedAt).toLocaleDateString(locale, { month: 'short', day: 'numeric' })} · {formatDuration(s.totalDurationSec)}
+                        {s.maxBpm > 0 ? ` · 🥁 ${s.maxBpm} BPM` : ''}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       {/* Own Profile & Privacy Editor */}

@@ -2939,5 +2939,69 @@ textarea:focus-visible,
   stroke: #6c63ff;
 }
 
+/* ── Social Phase 2: Alerts, Leaderboard & Achievement Badges ── */
+.social-alert-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 99px;
+  background: var(--danger);
+  color: #ffffff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.leaderboard-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  transition: border-color var(--transition), background var(--transition);
+}
+.leaderboard-row.is-me {
+  border-color: var(--primary);
+  background: var(--primary-dim);
+}
+.leaderboard-rank {
+  width: 34px;
+  text-align: center;
+  font-size: 1.08rem;
+  font-weight: 800;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.achievement-badges-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 10px;
+}
+.achievement-badge-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+}
+.achievement-badge-card.unlocked {
+  border-color: rgba(16, 185, 129, 0.45);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.1), var(--surface-2));
+}
+.achievement-badge-card.locked {
+  opacity: 0.52;
+  filter: grayscale(0.8);
+}
+
+
 
 

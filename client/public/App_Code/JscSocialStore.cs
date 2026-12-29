@@ -9,6 +9,7 @@ namespace JSCTrainer.Backend
 {
     public class JscSocialStore
     {
+        private readonly string _appDataDir;
         private readonly string _socialDir;
         private readonly string _profilesFile;
         private readonly string _routinesFile;
@@ -27,6 +28,7 @@ namespace JSCTrainer.Backend
 
         public JscSocialStore(string appDataDir)
         {
+            _appDataDir = appDataDir;
             _socialDir = Path.Combine(Path.Combine(appDataDir, "v2"), "social");
             _profilesFile = Path.Combine(_socialDir, "profiles.json");
             _routinesFile = Path.Combine(_socialDir, "community_routines.json");
@@ -342,15 +344,36 @@ namespace JSCTrainer.Backend
             string ownerId = JscJson.GetString(matchedProfile, "userId", "");
             bool isMe = !string.IsNullOrEmpty(viewerUserId) && string.Equals(ownerId, viewerUserId, StringComparison.Ordinal);
             Dictionary<string, object> priv = NormalizePrivacy(JscJson.GetDict(matchedProfile, "privacy"));
-            bool canShowStats = isMe || JscJson.GetBool(priv, "publicStats", false);
+
+            string friendshipStatus = "none";
+            string friendshipId = "";
+            if (!isMe && !string.IsNullOrEmpty(viewerUserId))
+            {
+                JscSocialFriendsStore friendsStore = new JscSocialFriendsStore(_appDataDir);
+                Dictionary<string, object> rel = friendsStore.GetFriendshipBetween(viewerUserId, ownerId);
+                if (rel != null)
+                {
+                    friendshipId = JscJson.GetString(rel, "id", "");
+                    string st = JscJson.GetString(rel, "status", "");
+                    if (st == "accepted") friendshipStatus = "accepted";
+                    else friendshipStatus = JscJson.GetString(rel, "requesterUserId", "") == viewerUserId ? "pending_sent" : "pending_received";
+                }
+            }
+
+            bool isFriend = friendshipStatus == "accepted";
+            bool canShowStats = isMe
+                || JscJson.GetBool(priv, "publicStats", false)
+                || (isFriend && JscJson.GetBool(priv, "showStatsToFriends", true));
 
             Dictionary<string, object> result = new Dictionary<string, object>();
             result["profile"] = ToPublicProfile(matchedProfile, isMe);
             result["routines"] = publishedList;
             result["isMe"] = isMe;
+            result["friendshipStatus"] = friendshipStatus;
+            result["friendshipId"] = friendshipId;
             if (canShowStats && dataStore != null)
             {
-                result["stats"] = ComputeSimpleUserStats(dataStore, ownerId);
+                result["stats"] = JscSocialFriendsStore.ComputeDetailedUserStats(dataStore, ownerId);
             }
             return result;
         }

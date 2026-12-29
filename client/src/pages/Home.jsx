@@ -31,7 +31,7 @@ function formatHoursMin(sec) {
   return `${m}m`;
 }
 
-export default function Home({ pwaInstallPrompt, onInstallPwa }) {
+export default function Home({ pwaInstallPrompt, onInstallPwa, socialAlertCount = 0 }) {
   const { t, config, saveConfig } = useConfig();
   const { user } = useAuth();
   const [routines, setRoutines] = useState([]);
@@ -181,6 +181,11 @@ export default function Home({ pwaInstallPrompt, onInstallPwa }) {
           <Link to="/library" className="btn btn-ghost btn-lg">
             <BookIcon size={18} />
             <span>{t('Nav.Library') || 'Library'}</span>
+          </Link>
+          <Link to="/social" className="btn btn-ghost btn-lg">
+            <span aria-hidden="true">👥</span>
+            <span>{t('Social.ShortNav') || 'Social'}</span>
+            {socialAlertCount > 0 && <span className="social-alert-badge">{socialAlertCount}</span>}
           </Link>
         </div>
 

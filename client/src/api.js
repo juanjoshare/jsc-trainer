@@ -674,6 +674,22 @@ export async function getRoutine(id) {
       name: data.routine.title || data.routine.snapshot.name
     });
   }
+  if (typeof id === 'string' && id.startsWith('dm:')) {
+    const dmId = id.slice(3);
+    const token = getAuthToken();
+    const res = await fetch(`/api/friends.ashx?action=direct_detail&id=${encodeURIComponent(dmId)}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {}
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.share?.snapshot) {
+      throw new Error(data?.message || 'Shared routine not found.');
+    }
+    return normalizeRoutine({
+      ...data.share.snapshot,
+      id: `dm:${dmId}`,
+      name: data.share.title || data.share.snapshot.name
+    });
+  }
   const routines = await getRoutines();
   const routine = routines.find((r) => r.id === id);
   if (!routine) throw new Error('Routine not found.');

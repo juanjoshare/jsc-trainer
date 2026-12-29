@@ -72,6 +72,7 @@ public class CommunityHandler : IHttpHandler
                     res["profile"] = myProfile;
                     res["publishedRoutineIds"] = publishedSourceIds;
                     res["publishedRoutines"] = published;
+                    res["stats"] = JscSocialFriendsStore.ComputeDetailedUserStats(dataStore, session.User.Id);
                     context.Response.Write(JscJson.Serialize(res));
                     return;
                 }

@@ -8,6 +8,7 @@ import PlayToday from './pages/PlayToday';
 import Playback from './pages/Playback';
 import Stopwatch from './pages/Stopwatch';
 import Profile from './pages/Profile';
+import Social from './pages/Social';
 import Config from './pages/Config';
 import Tracking from './pages/Tracking';
 import Help from './pages/Help';
@@ -35,6 +36,7 @@ import {
 import { useConfig } from './contexts/ConfigContext';
 import { useAuth } from './contexts/AuthContext';
 import { getSyncStatus, subscribeSyncStatus, syncNow } from './api';
+import { getSocialOverview } from './services/friendsApi';
 import { adsService } from './services/adsService';
 import { trackProductEvent, ANALYTICS_EVENTS } from './services/analyticsService';
 
@@ -59,11 +61,28 @@ export default function App() {
   const [pwaInstallPrompt, setPwaInstallPrompt] = useState(null);
   const [swWaitingReg, setSwWaitingReg] = useState(null);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [socialAlertCount, setSocialAlertCount] = useState(0);
   const accountMenuRef = useRef(null);
   const { t } = useConfig();
   const { user, logout } = useAuth();
 
   const isPlaybackRoute = location.pathname.startsWith('/playback');
+
+  useEffect(() => {
+    if (!user) {
+      setSocialAlertCount(0);
+      return;
+    }
+    let active = true;
+    getSocialOverview()
+      .then((data) => {
+        if (active) setSocialAlertCount(Number(data?.totalAlerts) || 0);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user, location.pathname]);
 
   useEffect(() => {
     return subscribeSyncStatus(setSyncState);
@@ -266,6 +285,7 @@ export default function App() {
                 <span className="nav-user-name" style={{ fontSize: '.82rem', fontWeight: 600, whiteSpace: 'nowrap' }}>
                   {user.name?.split(' ')[0] || user.email}
                 </span>
+                {socialAlertCount > 0 && <span className="social-alert-badge">{socialAlertCount}</span>}
                 <ChevronDownIcon size={14} style={{ color: 'var(--text-3)' }} />
               </button>
 
@@ -281,6 +301,13 @@ export default function App() {
                       </div>
                     )}
                   </div>
+                  <Link to="/social" className="nav-account-menu-item" role="menuitem" style={{ justifyContent: 'space-between' }}>
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>
+                      <span aria-hidden="true">👥</span>
+                      <span>{t('Social.Title') || 'Social & Friends'}</span>
+                    </span>
+                    {socialAlertCount > 0 && <span className="social-alert-badge">{socialAlertCount}</span>}
+                  </Link>
                   <Link to="/profile" className="nav-account-menu-item" role="menuitem">
                     <ShieldIcon size={16} />
                     <span>{t('Profile.MenuLink') || 'My Profile & @handle'}</span>
@@ -358,7 +385,7 @@ export default function App() {
           </div>
         )}
         <Routes>
-          <Route path="/" element={<Home pwaInstallPrompt={pwaInstallPrompt} onInstallPwa={handleInstallPwa} />} />
+          <Route path="/" element={<Home pwaInstallPrompt={pwaInstallPrompt} onInstallPwa={handleInstallPwa} socialAlertCount={socialAlertCount} />} />
           <Route path="/create" element={<CreateEditRoutine showToast={showToast} />} />
           <Route path="/edit/:id" element={<CreateEditRoutine showToast={showToast} />} />
           <Route path="/templates/create" element={<CreateEditTemplate showToast={showToast} />} />
@@ -372,6 +399,7 @@ export default function App() {
           <Route path="/stopwatch" element={<Stopwatch showToast={showToast} />} />
           <Route path="/profile" element={<Profile showToast={showToast} />} />
           <Route path="/profile/:handle" element={<Profile showToast={showToast} />} />
+          <Route path="/social" element={<Social showToast={showToast} />} />
           <Route path="/tracking" element={<Tracking showToast={showToast} />} />
           <Route path="/config" element={<Config showToast={showToast} />} />
           <Route path="/help" element={<Help />} />

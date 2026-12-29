@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { Link } from 'react-router-dom';
 import { getAuthToken } from '../api';
 import { useConfig } from '../contexts/ConfigContext';
 import { generateQrSvgString } from '../utils/qrCodeSvg';
@@ -9,6 +10,7 @@ import {
   publishRoutineToCommunity,
   unpublishRoutineFromCommunity
 } from '../services/socialApi';
+import { listFriends, sendRoutineToFriend } from '../services/friendsApi';
 import Modal from './Modal';
 import { DownloadIcon, ImageIcon, CheckIcon, CopyIcon } from './Icons';
 
@@ -40,6 +42,10 @@ export default function ShareRoutineModal({ routine, onClose, showToast }) {
   const [communityDiscipline, setCommunityDiscipline] = useState(() => inferDisciplineFromRoutine(routine));
   const [isPublished, setIsPublished] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [friends, setFriends] = useState([]);
+  const [selectedFriendId, setSelectedFriendId] = useState('');
+  const [directMessage, setDirectMessage] = useState('');
+  const [sendingDirect, setSendingDirect] = useState(false);
 
   useEffect(() => {
     if (!getAuthToken() || !routine?.id) return;
@@ -49,7 +55,34 @@ export default function ShareRoutineModal({ routine, onClose, showToast }) {
         setIsPublished(ids.includes(routine.id));
       })
       .catch(() => {});
+    listFriends()
+      .then((data) => {
+        const list = Array.isArray(data?.friends) ? data.friends : [];
+        setFriends(list);
+        if (list.length > 0) setSelectedFriendId((prev) => prev || list[0].userId);
+      })
+      .catch(() => {});
   }, [routine?.id]);
+
+  const handleSendToFriend = async (e) => {
+    e.preventDefault();
+    if (!selectedFriendId) return;
+    setSendingDirect(true);
+    try {
+      const sanitizedPayload = sanitizeRoutineForCommunity(routine, { discipline: communityDiscipline });
+      await sendRoutineToFriend({
+        toUserId: selectedFriendId,
+        message: directMessage.trim().slice(0, 200),
+        sanitizedPayload
+      });
+      setDirectMessage('');
+      if (showToast) showToast(t('Social.RoutineSentSuccess') || 'Routine sent to your friend!', 'success');
+    } catch (err) {
+      if (showToast) showToast(err.message || 'Could not send routine.', 'error');
+    } finally {
+      setSendingDirect(false);
+    }
+  };
 
   const handlePublishCommunity = async () => {
     setPublishing(true);
@@ -231,6 +264,58 @@ export default function ShareRoutineModal({ routine, onClose, showToast }) {
             {t('Share.QrTooLong') || 'Use JSON export or short online link for large routines with embedded images.'}
           </p>
         )}
+
+        {/* Send Directly to a Friend Section */}
+        <div
+          style={{
+            marginTop: 18,
+            paddingTop: 16,
+            borderTop: '1px solid var(--border)',
+            textAlign: 'left'
+          }}
+        >
+          <strong style={{ fontSize: '.92rem', display: 'block', marginBottom: 6 }}>
+            📩 {t('Social.SendToFriendTitle') || 'Send directly to a Friend'}
+          </strong>
+          {friends.length === 0 ? (
+            <p style={{ fontSize: '.78rem', color: 'var(--text-3)', margin: 0, lineHeight: 1.45 }}>
+              {t('Social.SendToFriendEmpty') || 'Add friends first to send routines directly to their inbox.'}{' '}
+              <Link to="/social?tab=friends" onClick={onClose} style={{ color: 'var(--primary-text)', fontWeight: 600 }}>
+                {t('Social.InviteFriendsCta') || 'Invite Friends'} →
+              </Link>
+            </p>
+          ) : (
+            <form onSubmit={handleSendToFriend} style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <select
+                  aria-label={t('Social.SelectFriend') || 'Friend'}
+                  className="form-select"
+                  style={{ flex: '1 1 160px', fontSize: '.84rem' }}
+                  value={selectedFriendId}
+                  onChange={(e) => setSelectedFriendId(e.target.value)}
+                >
+                  {friends.map((fr) => (
+                    <option key={fr.userId} value={fr.userId}>
+                      {fr.displayName} (@{fr.handle})
+                    </option>
+                  ))}
+                </select>
+                <button type="submit" className="btn btn-primary btn-sm" disabled={sendingDirect || !selectedFriendId}>
+                  {sendingDirect ? '...' : (t('Social.SendRoutineBtn') || 'Send Routine')}
+                </button>
+              </div>
+              <input
+                type="text"
+                className="form-input"
+                maxLength={200}
+                style={{ fontSize: '.82rem' }}
+                value={directMessage}
+                placeholder={t('Social.DirectMessagePlaceholder') || 'Optional note (e.g. Try this warmup at 110 BPM!)'}
+                onChange={(e) => setDirectMessage(e.target.value)}
+              />
+            </form>
+          )}
+        </div>
 
         {/* Publish to Community Section */}
         <div
